@@ -1,0 +1,99 @@
+rules:
+  # A01 – Broken Access Control
+  - id: owasp-a01-broken-access-control
+    message: "Broken access control detected (OWASP A01)"
+    metadata: {owasp: A01, cwe: "CWE-284", severity: HIGH}
+    languages: [python, java, javascript, go]
+    pattern: |
+      if $USER.id == $REQUEST.id:
+          ...
+
+  # A02 – Cryptographic Failures
+  - id: owasp-a02-cryptographic-failure
+    message: "Weak crypto algorithm used (OWASP A02)"
+    metadata: {owasp: A02, cwe: "CWE-327", severity: HIGH}
+    languages: [python, java, javascript, go]
+    pattern-either:
+      - pattern: Crypto.getInstance("DES")
+      - pattern: hashlib.md5($X)
+      - pattern: hashlib.sha1($X)
+      - pattern: crypto.createCipher("DES", ...)
+      - pattern: aes.newCipher("DES", ...)
+
+  # A03 – Injection
+  - id: owasp-a03-injection
+    message: "Potential SQL injection (OWASP A03)"
+    metadata: {owasp: A03, cwe: "CWE-89", severity: CRITICAL}
+    languages: [python, java, javascript, go]
+    pattern-either:
+      - pattern: cursor.execute($QUERY)
+      - pattern: Statement.execute($QUERY)
+      - pattern: db.query($QUERY)
+      - pattern: fmt.Sprintf($QUERY)
+
+  # A04 – Insecure Design (Hardcoded Secret)
+  - id: owasp-a04-insecure-design
+    message: "Hardcoded secret found (OWASP A04)"
+    metadata: {owasp: A04, cwe: "CWE-798", severity: HIGH}
+    languages: [python, java, javascript, go]
+    pattern: |
+      $VAR = "password"
+
+  # A05 – Security Misconfiguration
+  - id: owasp-a05-security-misconfiguration
+    message: "Server in debug or dev mode (OWASP A05)"
+    metadata: {owasp: A05, cwe: "CWE-16", severity: MEDIUM}
+    languages: [python, javascript, go]
+    pattern-either:
+      - pattern: app.debug = True
+      - pattern: DEBUG = True
+      - pattern: NODE_ENV = "development"
+      - pattern: gin.SetMode("debug")
+
+  # A06 – Vulnerable and Outdated Components
+  - id: owasp-a06-vulnerable-components
+    message: "Use of vulnerable dependency (OWASP A06)"
+    metadata: {owasp: A06, cwe: "CWE-1104", severity: CRITICAL}
+    languages: [python, javascript, go]
+    pattern-either:
+      - pattern: import vulnerable_lib
+      - pattern: require('vulnerable-lib')
+      - pattern: import "github.com/vulnerable/lib"
+
+  # A07 – Identification and Authentication Failures
+  - id: owasp-a07-authentication-failure
+    message: "Weak auth logic (hardcoded check) (OWASP A07)"
+    metadata: {owasp: A07, cwe: "CWE-287", severity: HIGH}
+    languages: [python, javascript, go]
+    pattern: |
+      if user_input == "admin":
+
+  # A08 – Software and Data Integrity Failures
+  - id: owasp-a08-software-integrity-failure
+    message: "Unsafe deserialization detected (OWASP A08)"
+    metadata: {owasp: A08, cwe: "CWE-502", severity: HIGH}
+    languages: [python, java, javascript, go]
+    pattern-either:
+      - pattern: pickle.loads($DATA)
+      - pattern: new ObjectInputStream($STREAM).readObject()
+      - pattern: JSON.parse($INPUT)
+      - pattern: gob.Decode($DATA)
+
+  # A09 – Security Logging and Monitoring Failures
+  - id: owasp-a09-logging-monitoring-failure
+    message: "Missing logging on auth failure (OWASP A09)"
+    metadata: {owasp: A09, cwe: "CWE-778", severity: MEDIUM}
+    languages: [python, java, javascript, go]
+    pattern: |
+      if login_failed:
+          pass
+
+  # A10 – Server-Side Request Forgery (SSRF)
+  - id: owasp-a10-ssrf
+    message: "Potential SSRF via user input (OWASP A10)"
+    metadata: {owasp: A10, cwe: "CWE-918", severity: CRITICAL}
+    languages: [python, javascript, go]
+    pattern-either:
+      - pattern: requests.get($USER_INPUT)
+      - pattern: fetch($USER_INPUT)
+      - pattern: http.Get($USER_INPUT)

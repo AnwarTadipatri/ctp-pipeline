@@ -1,0 +1,724 @@
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+include:
+  # - project: "$CI_PROJECT_PATH"
+  #   ref: $CI_COMMIT_REF_NAME
+  #   file: ".ci-configuration.yml"
+  - local: ../scripts/*.py
+  # - template: Jobs/Container-Scanning.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+variables:
+
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "build"
+    description: "Choose 'build' from options"
+  DEPLOY_TO:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "17cy"
+      - "InMarket-AU"
+      - "west-17cy"
+      - "npp"
+    description: "Choose 'deploy to qa & stg' from options"
+
+  AWS_REGION: us-west-2 # The region of our S3 bucket
+  DEV_ACCOUNT: "875228066049" #12-digit account ID for your dev AWS environment
+  QA_ACCOUNT: "964097472649"
+  QA_AU_ACCOUNT: "201550068765"
+  PREPROD_ACCOUNT: "197403193164"
+  PROD_ACCOUNT: "527106196392"
+  DEV_REGION: us-west-2 #Deployment AWS region for your development environment
+  QA_REGION: us-west-2
+  PREPROD_REGION: us-east-1
+  PROD_REGION: us-east-1
+  CI_ROLE_NAME: ipapp-ci-deployment
+  S3_BUCKET_DEV: ctp-cinemo-config-dev
+  S3_BUCKET_QA: ctp-cinemo-config-qa
+  S3_BUCKET_PREPROD: ctp-cinemo-config-preprod
+  S3_BUCKET_PROD: ctp-cinemo-config
+  POLICY: "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
+  APIGW_ROLE : "ctp-cinemo-config"
+  Log_Level: "info"
+  TABLE: "ctp-cinemo-config"
+  VAULT_VERSION: 1.6.3
+  VAULT_PATH: "auth/jwt-ipapps/login"
+  ########## AU ######
+  S3_BUCKET_QA_AU: ctp-au-cinemo-config-qa
+  S3_BUCKET_PREPROD_AU: ctp-au-cinemo-config-preprod
+  S3_BUCKET_PROD_AU: ctp-au-cinemo-config
+#########################
+  GITLAB_REGISTRY: registry.toyotaconnected.net
+  GO_VERSION: 1.19-alpine
+  GOOS: linux
+  GOARCH: arm64
+  CGO_ENABLED: 0
+  GO_IMAGE: "$JFROG_DOCKER_HUB_ARTIFACTORY/ctp_golden_images/golang/chofer-go-22:latest"
+######## API Gateway ID has to be updated after initial deployment, so that we will get ID from initial run
+.dev_variables: &dev_variables
+  STAGE: dev
+  REGION: ${DEV_REGION}
+  S3_BUCKET: ${S3_BUCKET_DEV}
+  SERVICE_ROLE: "arn:aws:iam::${DEV_ACCOUNT}:role/${CI_ROLE_NAME}"
+  VAULT_NAMESPACE: tmna-ct/development/ipapps/
+  VAULT_AWS_MOUNT: "aws-21mm-dev"
+  VAULT_GITLAB_JWT_ROLE: "gitlab_ci_dev"
+  VAULT_GITLAB_AWS_ROLE: "gitlab_ci_awsdev"
+  DOMAIN: api-config-24mm.dev.tmnactservices.com
+  CERT: '*.dev.tmnactservices.com'
+  QUERY: Buckets[?starts_with(Name, `${S3_BUCKET_DEV}`) == `true`].Name
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  REGION: ${QA_REGION}
+  S3_BUCKET: ${S3_BUCKET_QA}
+  SERVICE_ROLE: "arn:aws:iam::${QA_ACCOUNT}:role/${CI_ROLE_NAME}"
+  VAULT_NAMESPACE: tmna-ct/qa/ipapps/
+  VAULT_AWS_MOUNT: "aws-21mm-qa"
+  VAULT_GITLAB_JWT_ROLE: "gitlab_ci_qa"
+  VAULT_GITLAB_AWS_ROLE: "gitlab_ci_awsqa"
+  DOMAIN: api-config-24mm.qa.tmnactservices.com
+  CERT: '*.qa.tmnactservices.com'
+  QUERY: Buckets[?starts_with(Name, `${S3_BUCKET_QA}`) == `true`].Name
+
+.preprod_variables: &preprod_variables
+  STAGE: preprod
+  REGION: ${PREPROD_REGION}
+  S3_BUCKET: ${S3_BUCKET_PREPROD}
+  SERVICE_ROLE: "arn:aws:iam::${PREPROD_ACCOUNT}:role/${CI_ROLE_NAME}"
+  VAULT_NAMESPACE: tmna-ct/stg/ipapps/
+  VAULT_AWS_MOUNT: "aws-21mm-stg"
+  VAULT_GITLAB_JWT_ROLE: "gitlab_ci_stg"
+  VAULT_GITLAB_AWS_ROLE: "gitlab_ci_awsstg"
+  DOMAIN: api-config-24mm.preprod.tmnactservices.com
+  CERT: '*.preprod.tmnactservices.com'
+  QUERY: Buckets[?starts_with(Name, `${S3_BUCKET_PREPROD}`) == `true`].Name
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  REGION: ${PROD_REGION}
+  S3_BUCKET: ${S3_BUCKET_PROD}
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT}:role/${CI_ROLE_NAME}"
+  VAULT_NAMESPACE: tmna-ct/prod/ipapps/
+  VAULT_AWS_MOUNT: "aws-21mm"
+  VAULT_GITLAB_JWT_ROLE: "gitlab_ci"
+  VAULT_GITLAB_AWS_ROLE: "gitlab_ci_aws"
+  DOMAIN: api-config-24mm.tmnactservices.com
+  CERT: '*.tmnactservices.com'
+  QUERY: Buckets[?starts_with(Name, `${S3_BUCKET_PROD}`) == `true`].Name
+  POLICY: "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
+  APIGW_ROLE : "ctp-cinemo-config"
+  Log_Level: "info"
+  TABLE: "ctp-cinemo-config"
+################# AU #################################
+.qa_au_variables: &qa_au_variables
+  STAGE: au-qa
+  REGION: us-east-1
+  S3_BUCKET: ctp-au-cinemo-config-qa
+  AU_ACCESS_KEY: ${AU_NON_PROD_ACCESS_KEY}
+  AU_SECRET_KEY: ${AU_NON_PROD_SECRET_KEY}
+  SERVICE_ROLE: "arn:aws:iam::${QA_AU_ACCOUNT}:role/${CI_ROLE_NAME}"
+  VAULT_NAMESPACE: tmna-ct/qa/ipapps/
+  VAULT_AWS_MOUNT: "aws-21mm-qa"
+  VAULT_GITLAB_JWT_ROLE: "gitlab_ci_qa"
+  VAULT_GITLAB_AWS_ROLE: "gitlab_ci_awsqa"
+  DOMAIN: api-config.qa.tmnactservices.com.au
+  CERT: '*.qa.tmnactservices.com.au'
+  QUERY: Buckets[?starts_with(Name, `${S3_BUCKET_QA}`) == `true`].Name
+  POLICY: "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
+  APIGW_ROLE : "ctp-cinemo-config"
+  Log_Level: "info"
+  TABLE: "ctp-cinemo-config"
+
+.stg_au_variables: &stg_au_variables
+  STAGE: au-stg
+  REGION: us-east-1
+  S3_BUCKET: ctp-au-cinemo-config-stg
+  AU_ACCESS_KEY: ${AU_NON_PROD_ACCESS_KEY}
+  AU_SECRET_KEY: ${AU_NON_PROD_SECRET_KEY}
+  SERVICE_ROLE: "arn:aws:iam::${QA_AU_ACCOUNT}:role/${CI_ROLE_NAME}"
+  VAULT_NAMESPACE: tmna-ct/stg/ipapps/
+  VAULT_AWS_MOUNT: "aws-21mm-stg"
+  VAULT_GITLAB_JWT_ROLE: "gitlab_ci_stg"
+  VAULT_GITLAB_AWS_ROLE: "gitlab_ci_awsstg"
+  DOMAIN: api-config.stg.tmnactservices.com.au
+  CERT: 'api-config.stg.tmnactservices.com.au'
+  QUERY: Buckets[?starts_with(Name, `${S3_BUCKET_QA}`) == `true`].Name
+  POLICY: "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
+  APIGW_ROLE : "ctp-cinemo-config"
+  Log_Level: "info"
+  TABLE: "ctp-cinemo-config-stg"
+
+stages:
+  - lint
+  - test
+  - sonar
+  - scan
+  - build
+  - dev-deploy
+  - qa-deploy
+  - preprod-deploy
+  - prod-deploy
+  - au-qa-deploy
+  - au-stg-deploy
+  - au-prod-deploy
+############### LINT ################
+lint:
+  stage: lint
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/golangci/golangci-lint:latest 
+  before_script:
+    - go version
+    - go env -w GOPRIVATE=go.telematicsct.com/thanos
+    - echo "machine gitlab.com login gitlab-ci-token password ${DEP_REPO_ACCESS}" > ~/.netrc
+    - go mod download
+  script:
+    - golangci-lint version
+    - golangci-lint run --timeout 4m --tests=false
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"' 
+#############    TEST   ##########
+test:
+  # extends: .go_build_settings
+  stage: test
+  image: $GO_IMAGE
+  variables:
+    CGO_ENABLED: 0
+  before_script:
+    - go version
+    - go env -w GOPRIVATE=go.telematicsct.com/thanos
+    - echo "machine gitlab.com login gitlab-ci-token password ${DEP_REPO_ACCESS}" > ~/.netrc
+    - cat ~/.netrc
+    - export GOSUMDB=off
+  script:
+    - go test ./... -cover -coverprofile=coverage.out
+    - go tool cover -func=coverage.out | grep total | awk '{print $3}'
+    - go test  ./... -json > tests.json
+  artifacts:
+    paths:
+      - coverage.out
+  rules:
+    - if: '$JOB == "build"' 
+  needs:
+    - job: lint
+  allow_failure: true
+########################## PUBLISH-COVERAGE ##########################
+publish_coverage:
+  stage: test
+  variables:
+    CGO_ENABLED: 0
+  image: $GO_IMAGE
+  before_script:
+    - go version
+    - go env -w GOPRIVATE=go.telematicsct.com/thanos
+    - echo "machine gitlab.com login gitlab-ci-token password ${DEP_REPO_ACCESS}" > ~/.netrc
+    - cat ~/.netrc
+    - export GOSUMDB=off
+    - go mod download
+  script:
+    - GOBIN=$PWD/.bin go install github.com/ory/go-acc@latest
+    - export PATH=$PWD/.bin:$PATH
+    - which go-acc
+    - go-acc ./... -o coverage.xml
+    - ls -al coverage.xml
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: 'cobertura'
+        path: coverage.xml
+  rules:
+    - if: '$JOB == "build"' 
+  needs:
+    - job: test
+      artifacts: true
+  allow_failure: true
+########### SONAR SCAN ############
+sonarqube:
+  stage: sonar
+  image:
+    name: sonarsource/sonar-scanner-cli:latest
+    entrypoint: ['']
+  script:
+    - echo "run sonar scanner"
+    - unset SONAR_TOKEN
+    - sonar-scanner
+      -Dsonar.host.url=$SONAR_ENTERPRISE_HOST 
+      -Dsonar.login=$SONAR_ENTERPRISE_TOKEN
+      -Dproject.settings=sonar-project.properties 
+      -Dsonar.language=go
+  needs:
+    - job: test
+      artifacts: true
+    - job: publish_coverage
+      artifacts: true  
+  allow_failure: true
+  rules:
+    - if: '$JOB == "build"' 
+########## DEPENDENCY SCAN ########
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [sonarqube]
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    # Ensure the file exists
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-dependency_scanning]
+#############  SBOM  ##############
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [sonarqube]
+######### SECRET DETECTION ########
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonarqube]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+#############  SAST  ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonarqube]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+################################# 
+build:
+  stage: build
+  image: ${GO_IMAGE}
+  before_script:
+    - yum install -y wget yum-utils jq unzip python3 python3-pip
+    - wget https://rpm.nodesource.com/pub_14.x/el/7/x86_64/nodejs-14.18.1-1nodesource.x86_64.rpm
+    - rpm -i nodejs-14.18.1-1nodesource.x86_64.rpm
+    - wget -qO /tmp/vault.zip "https://releases.hashicorp.com/vault/${VAULT_VERSION}/vault_${VAULT_VERSION}_linux_amd64.zip"
+    - unzip -d /bin /tmp/vault.zip
+    - chmod 755 /bin/vault
+    - pip3 install boto3 awscli --upgrade
+  script:
+    # Authenticate with Vault
+    - export VAULT_ADDR=${VAULT_ADDR}
+    - export VAULT_NAMESPACE=${VAULT_NAMESPACE}
+    - export VAULT_TOKEN="$(vault write -field=token ${VAULT_PATH} role=$VAULT_GITLAB_JWT_ROLE jwt=$CI_JOB_JWT)"
+    # Retrieve AWS credentials from Vault
+    - creds=$(vault read /${VAULT_AWS_MOUNT}/creds/${VAULT_GITLAB_AWS_ROLE})
+    - export AWS_ACCESS_KEY_ID=$(echo "$creds" | grep access_key | awk '{print $2}')
+    - export AWS_SECRET_ACCESS_KEY=$(echo "$creds" | grep secret_key | awk '{print $2}')
+    # Assume role in target account
+    - session_name="${CI_BUILD_ID}-$(date +%Y%m%d)"
+    - sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+    - export AWS_ACCESS_KEY_ID=${sts[0]}
+    - export AWS_SECRET_ACCESS_KEY=${sts[1]}
+    - export AWS_SESSION_TOKEN=${sts[2]}
+    # Sync files to S3
+    - export BUCKET=$(aws s3api list-buckets --query "${QUERY}" --output text)
+    - if [[ "${BUCKET}" != "${S3_BUCKET}" ]]; then 
+        aws s3api create-bucket --bucket $S3_BUCKET --acl private --region us-east-1; 
+      else 
+        echo "Bucket already exists"; 
+      fi
+    - aws s3 sync files/ s3://$S3_BUCKET --delete
+    - aws s3api put-public-access-block --bucket $S3_BUCKET --public-access-block-configuration \
+        "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+    - aws s3api put-bucket-policy --bucket $S3_BUCKET --policy file://config/$STAGE/policy.json
+    # Install Serverless and deploy the application
+    - npm init -y
+    - npm config set prefix /usr/local
+    - npm install -g serverless@3
+    - npm install serverless@3 serverless-domain-manager serverless-create-global-dynamodb-table serverless-apigateway-service-proxy@2.2.1 loadash
+    # Deploy the Serverless Go application
+    - serverless deploy --verbose --stage svc --region ${REGION} \
+      --awsAccountId=${AWS_ACCOUNT} --tablename=${TABLE} \
+      --Env=${STAGE} --loglevel=${Log_Level} \
+      --domain=${DOMAIN} --cert=${CERT} --bucket=${S3_BUCKET}
+    # Batch write DynamoDB items
+    - aws dynamodb batch-write-item --request-items file://config/$STAGE/CinemoConfig-Batch.json --region $REGION
+  artifacts:
+    paths:
+      - ./bin
+  rules:
+    - if: '$JOB == "build"'
+##########################################################
+.deploy_script: &deploy
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/amazonlinux:2
+  script:
+    - yum install -y wget yum-utils jq unzip python3 python3-pip
+    - pip3 install --upgrade boto3 awscli
+    - wget -qO /tmp/vault.zip "https://releases.hashicorp.com/vault/${VAULT_VERSION}/vault_${VAULT_VERSION}_linux_amd64.zip"
+    - unzip -d /bin /tmp/vault.zip && chmod 755 /bin/vault
+    - export VAULT_ADDR=${VAULT_ADDR} VAULT_NAMESPACE=${VAULT_NAMESPACE}
+    - export VAULT_TOKEN=$(vault write -field=token ${VAULT_PATH} role=$VAULT_GITLAB_JWT_ROLE jwt=$CI_JOB_JWT)
+    - creds=$(vault read /${VAULT_AWS_MOUNT}/creds/${VAULT_GITLAB_AWS_ROLE})
+    - export AWS_ACCESS_KEY_ID=$(echo "$creds" | grep access_key | awk '{print $2}')
+    - export AWS_SECRET_ACCESS_KEY=$(echo "$creds" | grep secret_key | awk '{print $2}')
+    - sleep 10 && aws sts get-caller-identity
+    - session_name="${CI_BUILD_ID}-$(date +%Y%m%d)"
+    - sts=($(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text))
+    - export AWS_ACCESS_KEY_ID=${sts[0]} AWS_SECRET_ACCESS_KEY=${sts[1]} AWS_SESSION_TOKEN=${sts[2]}
+    - aws sts get-caller-identity
+    - BUCKET=$(aws s3api list-buckets --query "${QUERY}" --output text)
+    - if [[ "${BUCKET}" != "${S3_BUCKET}" ]]; then
+        aws s3api create-bucket --bucket $S3_BUCKET --acl private --region us-east-1;
+      else
+        echo "Bucket already exists.";
+      fi
+    - aws s3 sync files/ s3://$S3_BUCKET --delete
+    - aws s3api put-public-access-block --bucket $S3_BUCKET --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+    - aws s3api put-bucket-policy --bucket $S3_BUCKET --policy file://config/$STAGE/policy.json
+    - npm config set prefix /usr/local
+    - npm install -g serverless@3 serverless-domain-manager serverless-create-global-dynamodb-table serverless-apigateway-service-proxy@2.2.1 loadash
+    - awsAccountId=${AWS_ACCOUNT} tablename=${TABLE} Env=${STAGE} loglevel=${Log_Level} domain=${DOMAIN} cert=${CERT} bucket=${S3_BUCKET} serverless deploy --verbose --stage svc --region ${REGION}
+    - aws dynamodb batch-write-item --request-items file://config/$STAGE/CinemoConfig-Batch.json --region $REGION 
+############################################ AU Deploy Script #################################################
+.deploy_script_au: &deploy_au
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/amazonlinux
+  tags:
+    - 21MMk8sjfrog
+  script:
+    - yum update -y
+    - yum install -y -q jq python python3 python3-pip wget yum-utils
+    - pip3 install boto3
+    - pip3 install awscli --upgrade
+    - wget https://rpm.nodesource.com/pub_18.x/el/8/x86_64/nodejs-18.17.1-1nodesource.x86_64.rpm
+    - rpm -i nodejs-18.17.1-1nodesource.x86_64.rpm
+    - python -V
+    - export AWS_ACCESS_KEY_ID=${AU_ACCESS_KEY}
+    - export AWS_SECRET_ACCESS_KEY=${AU_SECRET_KEY}
+    - export AWS_DEFAULT_REGION=${REGION}
+    - sleep 5
+    - aws sts get-caller-identity
+    # Assume role in target account
+    - session_name="${CI_BUILD_ID}-`date +%Y%m%d`"
+    # - sts=($(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text) )
+    # - export AWS_ACCESS_KEY_ID=${sts[0]} AWS_SECRET_ACCESS_KEY=${sts[1]} AWS_SESSION_TOKEN=${sts[2]}
+    # This AWS command is to sync repository directory files with provided S3 bucket
+#    - export BUCKET=($(aws s3api list-buckets --query "${QUERY}" --output text))
+#    - echo $BUCKET
+#    - if [[ "${BUCKET}" != "${S3_BUCKET}" ]]; then aws s3api create-bucket --bucket $S3_BUCKET --acl private --region  us-east-1 ; else echo "bucket already existed ";  fi
+#    - aws s3 sync files/ s3://$S3_BUCKET --delete
+#    - aws s3api put-public-access-block --bucket $S3_BUCKET  --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+#    - aws s3api  put-bucket-policy --bucket $S3_BUCKET --policy  file://config/$STAGE/policy.json
+    - npm config set prefix /usr/local
+    - npm install -g serverless@3.39.0
+    - npm install serverless-domain-manager --save-dev
+    - npm install --save-dev serverless-create-global-dynamodb-table
+    - npm install --save-dev serverless-apigateway-service-proxy
+    - awsAccountId=${AWS_ACCOUNT} tablename=${TABLE} Env=${STAGE} loglevel=${Log_Level} domain=${DOMAIN} cert=${CERT} bucket=${S3_BUCKET} serverless deploy --verbose --stage svc --region ${REGION}
+    - aws dynamodb batch-write-item --request-items file://config/$STAGE/CinemoConfig-Batch.json --region $REGION
+
+deploy-dev-west2:
+  <<: *deploy
+  stage: dev-deploy
+  when: manual
+  variables:
+    <<: *dev_variables
+  rules:
+    - if: '$JOB == "deploy"'
+
+deploy-qa-east1:
+  <<: *deploy
+  stage: qa-deploy
+  when: manual
+  before_script:
+    - export REGION="us-east-1"
+  variables:
+    <<: *qa_variables
+  rules:
+    - if: '$JOB == "deploy"'
+
+deploy-qa-west2:
+  <<: *deploy
+  stage: qa-deploy
+  when: manual
+  variables:
+    <<: *qa_variables
+  rules:
+    - if: '$JOB == "deploy"'
+
+deploy-preprod-east1:
+  <<: *deploy
+  stage: preprod-deploy
+  when: manual
+  before_script:
+    - export REGION="us-east-1"
+  variables:
+    <<: *preprod_variables
+  rules:
+    - if: '$JOB == "deploy"'
+#  rules:
+#    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "preprod-deploy"'
+#    - if: '$CI_COMMIT_REF_NAME =~ /^feature.*$/ && $JOB == "preprod-deploy"'
+#    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "preprod-deploy"'
+#    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "preprod-deploy"'
+
+deploy-preprod-east2:
+  <<: *deploy
+  stage: preprod-deploy
+  before_script:
+    - export REGION="us-east-2"
+    - export DOMAIN="canary-api-appleconf.preprod.tmnactservices.com"
+  variables:
+    <<: *preprod_variables
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "preprod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature.*$/ && $JOB == "preprod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "preprod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "preprod-deploy"'
+
+
+deploy-preprod-west1:
+  <<: *deploy
+  stage: preprod-deploy
+  before_script:
+    - export REGION="us-west-1"
+    - export DOMAIN="canary-api-appleconf.preprod.tmnactservices.com"
+  variables:
+    <<: *preprod_variables
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "preprod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature.*$/ && $JOB == "preprod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "preprod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "preprod-deploy"'
+
+deploy-preprod-west2:
+  <<: *deploy
+  stage: preprod-deploy
+  when: manual
+  before_script:
+    - export REGION="us-west-2"
+  variables:
+    <<: *preprod_variables
+  rules:
+    - if: '$JOB == "deploy"'
+#  rules:
+#    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "preprod-deploy"'
+#    - if: '$CI_COMMIT_REF_NAME =~ /^feature.*$/ && $JOB == "preprod-deploy"'
+#    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "preprod-deploy"'
+#    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "preprod-deploy"'
+
+deploy-prod-east1:
+  <<: *deploy
+  stage: prod-deploy
+  before_script:
+    - export REGION="us-east-1"
+  variables:
+    <<: *prod_variables
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "prod-deploy"'
+
+deploy-prod-east2:
+  <<: *deploy
+  stage: prod-deploy
+  before_script:
+    - export REGION="us-east-2"
+    - export DOMAIN="api-appleconf.tmnactservices.com"
+  variables:
+    <<: *prod_variables
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "prod-deploy"'
+
+deploy-prod-west1:
+  <<: *deploy
+  stage: prod-deploy
+  before_script:
+    - export REGION="us-west-1"
+    - export DOMAIN="api-appleconf.tmnactservices.com"
+  variables:
+    <<: *prod_variables
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "prod-deploy"'
+
+deploy-prod-west2:
+  <<: *deploy
+  stage: prod-deploy
+  before_script:
+    - export REGION="us-west-2"
+  variables:
+    <<: *prod_variables
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^release.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/ && $JOB == "prod-deploy"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9.].*$/ && $JOB == "prod-deploy"'
+################################ AU ##################################
+deploy-qa-au:
+  <<: *deploy_au
+  stage: au-qa-deploy
+  when: manual
+  before_script:
+    - export REGION="us-east-1"
+    - export DOMAIN="api-config-24mm.qa.tmnactservices.com.au"
+  variables:
+    <<: *qa_au_variables
+  rules:
+    - if: '$JOB == "deploy"'
+
+deploy-stg-au:
+  <<: *deploy_au
+  stage: au-stg-deploy
+  when: manual
+  before_script:
+    - export REGION="us-east-1"
+    - export DOMAIN="api-config-24mm.stg.tmnactservices.com.au"
+  variables:
+    <<: *stg_au_variables
+  rules:
+    - if: '$JOB == "deploy"'

@@ -1,0 +1,1486 @@
+---
+
+default:
+  tags:
+    - 17cyk8sjfrog
+    #- ctpa-utils
+  retry:
+    max: 2
+    when: runner_system_failure
+
+variables:
+  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
+  MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
+  MAVEN_REPO_KEY: libs-snapshot-local
+  DEV_REGION: "us-east-1"
+  QA_REGION: "us-east-2"
+  STG_REGION: "us-east-1"
+  PROD_REGION: "us-east-1"
+  ECR_REGION_NA: "us-east-1"
+  EU_DEV_REGION: "eu-central-1"
+  EU_STG_REGION: "eu-central-1"
+  EU_QA_REGION: "eu-central-1"
+  EU_QA2_REGION: "eu-central-1"
+  EU_PRD_REGION: "eu-central-1"
+  TKM_DEV_REGION: "ap-south-1"
+  TKM_STG_REGION: "ap-south-1"
+  TKM_STGIF_REGION: "ap-south-1"
+  TKM_PRD_REGION: "ap-south-1"
+  ECR_REGION_IN: "ap-south-1"
+  GIT_DEPTH: 10
+  CACHE_PATH: target
+  PUSH_DESTINATION: prod
+  ACCOUNT_TYPE_NA: "17CY"
+  ACCOUNT_TYPE_EU: "EU"
+  ACCOUNT_TYPE_IN: "TKM"
+  MISSING_TAG: "!!! Without commit tag there is no commitment"
+  MISSING_REPO: "!!! Your Container will sink without a Registry"
+  MISSING_REGION: "!!! No Region no problem, Antartica is stable"
+  EU_DEV_IMAGE_NAME: "alpine-java-8-dd"
+  IMAGE_NAME: "alpine-java-8-appd"
+  DYNAMODB_TBL_BASENAME: "release-images-store"
+  ROLLBACK: "false"
+  DUAL: "false"
+  TEMPLATE_REGISTRY_HOST: 'registry.gitlab.com'
+  CS_ANALYZER_IMAGE: "$TEMPLATE_REGISTRY_HOST/security-products/container-scanning:5"
+  IMAGE_TO_PUSH: "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot"
+
+
+.eu_dev_variables: &eu_dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${EU_DEV_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_DEV_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_DEV_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_DEV_REGION}
+  CLUSTER: ${EU_DEV_CLUSTER_NAME}
+  SERVICE: ${EU_DEV_SERVICE_NAME}
+  IMAGE: "${AWS_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${ASSUME_ROLE_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ASSUME_ROLE_ACCOUNT_ID: ${EU_STG_ACCOUNT_ID}
+  ECR_REGION: "eu-central-1"
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_EU}
+  IMAGE_NAME: ${EU_DEV_IMAGE_NAME}
+
+.eu_dev2_variables: &eu_dev2_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${EU_DEV2_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_DEV2_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_DEV2_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_DEV_REGION}
+  CLUSTER: ${EU_DEV_CLUSTER_NAME}
+  SERVICE: ${EU_DEV_SERVICE_NAME}
+  IMAGE: "${AWS_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${ASSUME_ROLE_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ASSUME_ROLE_ACCOUNT_ID: ${EU_STG_ACCOUNT_ID}
+  ECR_REGION: "eu-central-1"
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_EU}
+  IMAGE_NAME: ${EU_DEV_IMAGE_NAME}
+
+
+.eu_stg_variables: &eu_stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${EU_STG_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_STG_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_STG_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_STG_REGION}
+  CLUSTER: ${EU_STG_CLUSTER_NAME}
+  SERVICE: ${EU_STG_SERVICE_NAME}
+  IMAGE: "$AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${ASSUME_ROLE_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ASSUME_ROLE_ACCOUNT_ID: ${EU_QA_ACCOUNT_ID}
+  ECR_REGION: "eu-central-1"
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_EU}
+  IMAGE_TO_PUSH: "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release"
+
+.eu_qa_variables: &eu_qa_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${EU_QA_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_QA_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_QA_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_QA_REGION}
+  CLUSTER: ${EU_QA_CLUSTER_NAME}
+  SERVICE: ${EU_QA_SERVICE_NAME}
+  IMAGE: "$AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${ASSUME_ROLE_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ASSUME_ROLE_ACCOUNT_ID: ${EU_PRD_ACCOUNT_ID}
+  ECR_REGION: "eu-central-1"
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_EU}
+  IMAGE_TO_PUSH: "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release"
+
+.eu_qa2_variables: &eu_qa2_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${AWS_EU_QA2_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_QA2_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_QA2_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_QA_REGION}
+  CLUSTER: ${EU_QA_CLUSTER_NAME}
+  SERVICE: ${EU_QA_SERVICE_NAME}
+  IMAGE: "$AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${ASSUME_ROLE_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ASSUME_ROLE_ACCOUNT_ID: ${EU_PRD_ACCOUNT_ID}
+  ECR_REGION: "eu-central-1"
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_EU}
+  IMAGE_TO_PUSH: "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release"
+
+.eu_prd_variables: &eu_prd_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${EU_PRD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_PRD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_PRD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_PRD_REGION}
+  CLUSTER: ${EU_PRD_CLUSTER_NAME}
+  SERVICE: ${EU_PRD_SERVICE_NAME}
+  IMAGE: "$AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  ECR_REGION: "eu-central-1"
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_EU}
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  AWS_REGION: ${DEV_REGION}
+  CLUSTER: ${DEV_CLUSTER_NAME}
+  SERVICE: ${DEV_SERVICE_NAME}
+  IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ECR_REGION: ${ECR_REGION_NA}
+  ECR_REGION_DUAL: us-west-2
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_NA}
+  ASSUME_ROLE_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  PUSH_DESTINATION: prod
+  DYNAMODB_TABLE: ${STAGE}-${DYNAMODB_TBL_BASENAME}
+  DUAL: "true"
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  AWS_REGION: ${QA_REGION}
+  CLUSTER: ${QA_CLUSTER_NAME}
+  SERVICE: ${QA_SERVICE_NAME}
+  IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  ECR_REGION: ${ECR_REGION_NA}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_NA}
+  DYNAMODB_TABLE: ${STAGE}-${DYNAMODB_TBL_BASENAME}
+
+.stg_variables: &stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  AWS_REGION: ${STG_REGION}
+  CLUSTER: ${STG_CLUSTER_NAME}
+  SERVICE: ${STG_SERVICE_NAME}
+  IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  ECR_REGION: ${STG_REGION}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_NA}
+  DYNAMODB_TABLE: ${STAGE}-${DYNAMODB_TBL_BASENAME}
+  DUAL: "true"
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  AWS_REGION: ${PROD_REGION}
+  CLUSTER: ${PROD_CLUSTER_NAME}
+  SERVICE: ${PROD_SERVICE_NAME}
+  IMAGE: "${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  ECR_REGION: ${PROD_REGION}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_NA}
+  DYNAMODB_TABLE: ${STAGE}-${DYNAMODB_TBL_BASENAME}
+  DUAL: "true"
+
+.tkm_dev_variables: &tkm_dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${IN_DEV_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_DEV_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_DEV_SECRET_ACCESS_KEY}
+  AWS_REGION: ${TKM_DEV_REGION}
+  CLUSTER: ${TKM_DEV_CLUSTER_NAME}
+  SERVICE: ${TKM_DEV_SERVICE_NAME}
+  IMAGE: "${IN_DEV_ACCOUNT_ID}.dkr.ecr.$AWS_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${IN_ACCOUNT_ID}:role/ctp-stg-gitlab-ci-role"
+  ECR_REGION: ${ECR_REGION_IN}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_IN}
+  ASSUME_ROLE_ACCOUNT_ID: ${IN_ACCOUNT_ID}
+  PUSH_DESTINATION: stg
+  CI_LINK_ROLE_NAME: ctp-stg-gitlab-ci-role
+
+.tkm_stg_variables: &tkm_stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${IN_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_SECRET_ACCESS_KEY}
+  AWS_REGION: ${TKM_STG_REGION}
+  CLUSTER: ${TKM_STG_CLUSTER_NAME}
+  SERVICE: ${TKM_STG_SERVICE_NAME}
+  IMAGE: "${IN_ACCOUNT_ID}.dkr.ecr.$AWS_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${IN_ACCOUNT_ID}:role/ctp-stg-gitlab-ci-role"
+  ECR_REGION: ${ECR_REGION_IN}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_IN}
+  ASSUME_ROLE_ACCOUNT_ID: ${IN_ACCOUNT_ID}
+  PUSH_DESTINATION: stgif
+  CI_LINK_ROLE_NAME: ctp-stg-gitlab-ci-role
+
+.tkmstgifpush_variables: &tkmstgifpush_variables
+  STAGE: stgifpush
+  AWS_ACCOUNT_ID: ${IN_DEV_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_DEV_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_DEV_SECRET_ACCESS_KEY}
+  AWS_REGION: ${TKM_DEV_REGION}
+  IMAGE: "${IN_DEV_ACCOUNT_ID}.dkr.ecr.$AWS_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${IN_STGIF_ACCOUNT_ID}:role/ctp-stgif-gitlab-ci-role"
+  ECR_REGION: ${ECR_REGION_IN}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_IN}
+  ASSUME_ROLE_ACCOUNT_ID: ${IN_STGIF_ACCOUNT_ID}
+  PUSH_DESTINATION: stgif
+  CI_LINK_ROLE_NAME: ctp-stgif-gitlab-ci-role
+
+.tkm_stgif_variables: &tkm_stgif_variables
+  STAGE: stgif
+  AWS_ACCOUNT_ID: ${IN_STGIF_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_STGIF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_SECRET_STGIF_ACCESS_KEY}
+  AWS_REGION: ${TKM_STGIF_REGION}
+  CLUSTER: ${TKM_STGIF_CLUSTER_NAME}
+  SERVICE: ${TKM_STGIF_SERVICE_NAME}
+  IMAGE: "${IN_STGIF_ACCOUNT_ID}.dkr.ecr.$AWS_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${IN_STGIF_ACCOUNT_ID}:role/ctp-stgif-gitlab-ci-role"
+  ECR_REGION: ${ECR_REGION_IN}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_IN}
+  CI_LINK_ROLE_NAME: ctp-stgif-gitlab-ci-role
+
+.tkmprdpush_variables: &tkmprdpush_variables
+  STAGE: devprdpush
+  AWS_ACCOUNT_ID: ${IN_DEV_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_DEV_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_DEV_SECRET_ACCESS_KEY}
+  AWS_REGION: ${TKM_DEV_REGION}
+  IMAGE: "${IN_DEV_ACCOUNT_ID}.dkr.ecr.$AWS_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${IN_PRD_ACCOUNT_ID}:role/ctp-prd-gitlab-ci-role"
+  ECR_REGION: ${ECR_REGION_IN}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_IN}
+  ASSUME_ROLE_ACCOUNT_ID: ${IN_PRD_ACCOUNT_ID}
+  PUSH_DESTINATION: prod
+  CI_LINK_ROLE_NAME: ctp-prd-gitlab-ci-role
+
+.tkm_prd_variables: &tkm_prd_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${IN_PRD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_PRD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_SECRET_PRD_ACCESS_KEY}
+  AWS_REGION: ${TKM_PRD_REGION}
+  CLUSTER: ${TKM_PRD_CLUSTER_NAME}
+  SERVICE: ${TKM_PRD_SERVICE_NAME}
+  IMAGE: "${IN_PRD_ACCOUNT_ID}.dkr.ecr.$AWS_REGION.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${IN_PRD_ACCOUNT_ID}:role/ctp-prd-gitlab-ci-role"
+  ECR_REGION: ${ECR_REGION_IN}
+  ACCOUNT_TYPE: ${ACCOUNT_TYPE_IN}
+  CI_LINK_ROLE_NAME: ctp-prd-gitlab-ci-role
+
+
+cache:
+  paths:
+    - .m2/repository
+    - $CACHE_PATH/
+
+include:
+  - template: Security/Secret-Detection.gitlab-ci.yml
+  - local: ../scripts/*.py
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/DAST.gitlab-ci.yml
+  # - template: Security/Container-Scanning.gitlab-ci.yml
+
+stages:
+  - test
+  - code-build
+  - verification
+  - image-build
+  - container-scan
+  - push-image
+  - deploy
+  - approve-stg
+  - approve-stg-eu
+  - approve-stg-au
+  - approve-stg-tkm
+  - deploy-stg
+  - deploy-stg-eu
+  - deploy-stg-au
+  - deploy-stg-tkm
+  - deploy-stgif-tkm
+  - approve-prod
+  - approve-prod-au
+  - approve-prod-eu
+  - approve-prod-tkm
+  - deploy-prod
+  - deploy-prod-au
+  - deploy-prod-eu
+  - deploy-prod-tkm
+  - rollback
+  - dast
+
+.ctp_script: &ctp |
+  #!/usr/bin/env bash
+  echo ""
+  echo "             CCCCCCCCCCC       TTTTTTTTTTTTTTTTTTTTT     PPPPPPPPPPPPPPPP"
+  echo "          CCCCCCCCCCCCCCCC     TTTTTTTTTTTTTTTTTTTTT      PPPPPPPPPPPPPPPPP"
+  echo "        CCCCCC        CCCCCC           TTTTT              PPPPP        PPPPP"
+  echo "       CCCCC           CCCCC           TTTTT              PPPPP        PPPPP"
+  echo "      CCCCC                            TTTTT              PPPPP        PPPPP"
+  echo "      CCCCC                            TTTTT              PPPPP       PPPPP"
+  echo "      CCCCC                            TTTTT              PPPPPPPPPPPPPPPP"
+  echo "      CCCCC                            TTTTT              PPPPPPPPPPPPP"
+  echo "       CCCCC           CCCCC           TTTTT              PPPPP"
+  echo "        CCCCCC        CCCCCC           TTTTT              PPPPP"
+  echo "          CCCCCCCCCCCCCCCCC            TTTTT              PPPPP"
+  echo "             CCCCCCCCCCC               TTTTT              PPPPP"
+  echo ""
+  echo "     You are using CTP's Centralized DevOps Pipeline for any pipeline related "
+  echo "     issues please understand the error before reaching out to ConnectedSamurais@toyota.com"
+  echo "     --------------------------------------------------------------------------------------"
+  echo ""
+
+.auth_script: &auth |
+  #!/usr/bin/env bash
+  echo "=====   17CY AWS PRE-PROD Login   ====="
+  echo "=====   Authenticating.........   ====="
+  # aws sts get-caller-identity
+  auth=$(aws secretsmanager get-secret-value --secret-id $CTP_PIPELINE_SECRET --region us-east-1 --query SecretString --output text  | tr -d '",{,},:')
+  export AWS_ACCESS_KEY_ID=$(echo $auth | awk '{print $1}')
+  export AWS_SECRET_ACCESS_KEY=$(echo $auth | awk '{print $2}')
+  export AWS_DEFAULT_REGION=$AWS_REGION
+  aws sts get-caller-identity
+  echo "=====      Login Successful       ====="
+
+.auth_script_global: &auth_global |
+  #!/usr/bin/env bash
+  echo "=====   ${ACCOUNT_TYPE} AWS Login   ====="
+  echo "=====   Authenticating.........   ====="
+  if [[ "$ACCOUNT_TYPE" == "17CY" ]]
+  then
+    auth=$(aws secretsmanager get-secret-value --secret-id $CTP_PIPELINE_SECRET --region us-east-1 --query SecretString --output text  | tr -d '",{,},:')
+    export AWS_ACCESS_KEY_ID=$(echo $auth | awk '{print $1}')
+    export AWS_SECRET_ACCESS_KEY=$(echo $auth | awk '{print $2}')
+    export AWS_DEFAULT_REGION=$AWS_REGION
+  fi
+  if [[ "$ACCOUNT_TYPE" == "EU" ]]
+  then
+    export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    export AWS_DEFAULT_REGION=$AWS_REGION
+  fi
+  if [[ "$ACCOUNT_TYPE" == "TKM" ]]
+  then
+    export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    export AWS_DEFAULT_REGION=$AWS_REGION
+  fi
+  aws sts get-caller-identity
+  echo "=====      Login Successful       ====="
+
+.auth_script_assume_role: &auth_assumme |
+  #!/usr/bin/env bash
+  echo "=====   ${ASSUME_ROLE_ACCOUNT_ID} AWS PROD Login   ====="
+  echo "=====   Authenticating.....   ====="
+  session_name="${CI_PROJECT_NAME}-${CI_BUILD_ID}-`date +%Y%m%d`"
+  sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+  export AWS_ACCESS_KEY_ID=$(echo $sts | awk '{print $1}')
+  export AWS_SECRET_ACCESS_KEY=$(echo $sts | awk '{print $2}')
+  export AWS_SESSION_TOKEN=$(echo $sts | awk '{print $3}')
+  aws sts get-caller-identity
+  echo "=====     Login Successful    ====="
+
+.auth_script_eu: &auth_eu |
+  #!/usr/bin/env bash
+  echo "=====   17CY AWS PRE-PROD EU Login   ====="
+  echo "=====   Authenticating.........   ====="
+  export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+  export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+  export AWS_DEFAULT_REGION=$AWS_REGION
+  aws sts get-caller-identity
+  echo "=====      Login Successful to EU AWS Account     ====="
+
+.auth_script_prod: &authprod |
+  #!/usr/bin/env bash
+  echo "=====   17CY AWS PROD Login   ====="
+  echo "=====   Authenticating.....   ====="
+  session_name="${CI_PROJECT_NAME}-${CI_BUILD_ID}-`date +%Y%m%d`"
+  sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+  export AWS_ACCESS_KEY_ID=$(echo $sts | awk '{print $1}')
+  export AWS_SECRET_ACCESS_KEY=$(echo $sts | awk '{print $2}')
+  export AWS_SESSION_TOKEN=$(echo $sts | awk '{print $3}')
+  aws sts get-caller-identity
+  echo "=====     Login Successful    ====="
+
+.lw_script: &lwscan |
+  #!/usr/bin/env bash
+  echo "=====   Lacework Container Scan   ====="
+  echo "=====        InProgress.....      ====="
+  wget https://github.com/lacework/lacework-vulnerability-scanner/releases/download/v0.1.2/lw-scanner-linux-amd64 -O lw-scanner
+  chmod 755 ./lw-scanner
+  echo "/lw-scanner evaluate $AWS_ECR_REPO_NAME ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot -i $CI_PROJECT_ID -p $CI_PROJECT_NAME -d ."
+  echo "=====        InProgress.....      ====="
+  ./lw-scanner evaluate $IMAGE ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot -i $CI_PROJECT_ID -p $CI_PROJECT_NAME -d .
+  # ./lw-scanner evaluate $IMAGE ${CI_COMMIT_SHORT_SHA}-snapshot -i $CI_PROJECT_ID -p $CI_PROJECT_NAME -d .
+  echo "=====       Scan Successful       ====="
+
+#################################################################
+#############           DEPENDENCY SCAN            ##############
+#################################################################
+gemnasium-maven-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest #5.2.12
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium-maven 
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+  dependencies: [scan:sonar]
+  
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+    - if: '$JOB == "aubuild"'
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-maven-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    # Ensure the file exists
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+  dependencies: [gemnasium-maven-dependency_scanning]
+#################################################################
+#############             SECRET DETECTION         ##############
+#################################################################
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+  dependencies: [scan:sonar]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+  dependencies: [secret_detection]
+#################################################################
+#############                 SAST                 ##############
+#################################################################
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+  dependencies: [scan:sonar]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+  dependencies: [gitlab-advanced-sast]
+#################################################################
+#############              CONTAINER-SCAN          ##############
+################################################################# 
+.gtc_scan: &gtc_scan
+  image: "$CS_ANALYZER_IMAGE$CS_IMAGE_SUFFIX"
+  stage: container-scan
+  variables:
+    GIT_STRATEGY: none
+    SECURE_LOG_LEVEL: debug
+    DOCKER_IMAGE: $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+  allow_failure: true
+  artifacts:
+    reports:
+      container_scanning: gl-container-scanning-report.json
+    paths: [gl-container-scanning-report.json] 
+  dependencies: []
+  before_script:
+    - *ctp
+    - export DOCKER_IMAGE=$IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - export GIT_STRATEGY=none
+    - export CS_REGISTRY_USER=$REGISTRY_USER
+    - export CS_REGISTRY_PASSWORD=$REGISTRY_PASSWORD
+    # Update and install essential packages
+    - sudo apt-get update && sudo apt-get upgrade -y
+    - sudo apt-get install -y curl unzip apt-utils jq
+    # Install AWS CLI
+    - curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+    - unzip awscliv2.zip
+    - sudo ./aws/install
+    # Install Docker and fix Debian "trixie" issue by replacing with "bookworm"
+    - curl -fsSL https://get.docker.com -o get-docker.sh
+    - sudo sh get-docker.sh || true  # Allow script failure
+    - sudo sed -i 's/trixie/bookworm/g' /etc/apt/sources.list.d/docker.list
+    - sudo apt-get update
+    - sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    - *auth_global
+  script:
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker pull $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - gtcs scan $DOCKER_IMAGE
+    - ls  gl-container-scanning-report.json
+    - echo "Checking Container-Scanning  report"
+    - |
+      if [ -r gl-container-scanning-report.json ]; then
+        echo "Container-Scanning Report found and readable, number of vulnerabilities found: "
+        CS_Vulnerabilities=$(cat gl-container-scanning-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Medium" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${CS_Vulnerabilities}"
+        if [ ${CS_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding Container-Scanning vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Container-Scanning Report found or not readable"
+      fi
+  rules:
+    - if: $CONTAINER_SCANNING_DISABLED
+      when: never
+    - if: $CI_COMMIT_BRANCH &&
+          $CI_GITLAB_FIPS_MODE == "true" &&
+          $CS_ANALYZER_IMAGE !~ /-(fips|ubi)\z/
+      variables:
+        CS_IMAGE_SUFFIX: -fips
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+
+.cbuild_script: &cbuild
+  before_script:
+    - *ctp
+    - java -version
+  script:
+    - mvn $MAVEN_CLI_OPTS clean
+    - mvn $MAVEN_CLI_OPTS package
+  after_script:
+    - ls $CACHE_PATH
+
+.scan_script: &cscan
+  script:
+    - *ctp
+    - mvn $MAVEN_CLI_OPTS verify sonar:sonar -Dsonar.host.url=$SONAR_COMMUNITY_HOST -Dsonar.login=$SONAR_COMMUNITY_TOKEN -Dsonar.qualitygate.wait=true -Dsonar.scm.provider=git
+
+.jfrog_script: &jfrog
+  before_script:
+    - *ctp
+    # Install JFrog CLI
+    -  curl -fL https://getcli.jfrog.io | sh
+    # Configure Artifactory instance with JFrog CLI
+    - ./jfrog config add --artifactory-url=$ARTIFACTORY_URL --user=$ARTIFACTORY_USER --password=$ARTIFACTORY_PASS --enc-password=false
+    - ./jfrog config show
+    # Set the M2_HOME environment variable
+    - export M2_HOME=/usr/share/maven
+    # Replace the repository name in the configuration.yml to the correct one.
+    - sed -i 's,MAVEN_REPO_KEY,'"$MAVEN_REPO_KEY"',g' configuration.yml
+  script:
+    # Run the MVN command
+    - ./jfrog rt mvnc
+    # - ./jfrog rt mvn "clean install" configuration.yml --build-name=$CI_PROJECT_NAME --build-number=$CI_JOB_ID
+    - ./jfrog rt mvn clean package --build-name=$CI_PROJECT_NAME --build-number=$CI_JOB_ID
+    # Collect the environment variables
+    - ./jfrog rt bce $CI_PROJECT_NAME $CI_JOB_ID
+    # Pass the build information to Artifactory
+    - ./jfrog rt bp $CI_PROJECT_NAME $CI_JOB_ID
+    # Run XRAY scan
+    # - ./jfrog rt bs $CI_PROJECT_NAME $CI_JOB_ID
+  # only:
+  #   - master
+  after_script:
+    - ls $CACHE_PATH
+
+.ibuild_script: &ibuild
+  before_script:
+    - *ctp
+    - *auth
+  script:
+    - echo $CI_COMMIT_TAG
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot .
+    # - docker build -t $IMAGE:${CI_COMMIT_SHORT_SHA}-snapshot .
+    # - *lwscan Disabled
+    - docker push $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - docker image rm $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    # - docker image rm $IMAGE:${CI_COMMIT_SHORT_SHA}-snapshot
+
+.ibuild_script_eu: &ibuild_eu
+  before_script:
+    - *ctp
+    - *auth_eu
+  script:
+    - echo $CI_COMMIT_TAG
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot --build-arg AWS_ACCOUNT_ID=$AWS_ACCOUNT_ID --build-arg AWS_REGION=$AWS_REGION --build-arg IMAGE_NAME=$IMAGE_NAME .
+    - docker push $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - docker image rm $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+
+.ibuild_script_tkm: &ibuild_tkm
+  before_script:
+    - *ctp
+    - *auth_global
+  script:
+    - echo $CI_COMMIT_TAG
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot --build-arg AWS_ACCOUNT_ID=$AWS_ACCOUNT_ID --build-arg AWS_REGION=$AWS_REGION --build-arg IMAGE_NAME=$IMAGE_NAME .
+    - docker push $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - docker image rm $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+
+.ibuild_script_global: &ibuild_global
+  before_script:
+    - *ctp
+    - 'if [[ ! -z "$CI_COMMIT_TAG" && "$AWS_ECR_REPO_NAME" && "$AWS_REGION" ]]; then echo "Passed Variable Check"; else echo -e "An error occured, You may be missing one or more variables below, or some variable my have been protected:\nCI_COMMIT_TAG:${CI_COMMIT_TAG} - $MISSING_TAG\nAWS_ECR_REPO_NAME:$AWS_ECR_REPO_NAME $MISSING_REPO\nRegion:$AWS_REGION $MISSING_REGION" && exit 1; fi'
+    - *auth_global
+  script:
+    - echo $CI_COMMIT_TAG
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - if [[ "$ACCOUNT_TYPE" == "EU" || "$ACCOUNT_TYPE" == "TKM" ]]; then echo "Building for $ACCOUNT_TYPE Account" && docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot --build-arg AWS_ACCOUNT_ID=$AWS_ACCOUNT_ID --build-arg AWS_REGION=$AWS_REGION --build-arg IMAGE_NAME=$IMAGE_NAME .; else echo "Building for $ACCOUNT_TYPE Account" && docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot .; fi
+    # - *lwscan Disabled
+    - docker push $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - if [[ "$DUAL" == "true" ]]; then echo "Pushing Image to Dual Region $ECR_REGION_DUAL" && docker tag $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot && aws ecr get-login-password --region $ECR_REGION_DUAL | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com && docker push $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot && docker image rm $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot; fi
+    - docker image rm $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+
+.rollback_script: &irollback
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/python:3.10
+  before_script:
+    - *ctp
+    - 'if [[ ! -z "$CI_COMMIT_TAG" && "$AWS_ECR_REPO_NAME" && "$AWS_REGION" && "$CLUSTER" && "$SERVICE" ]]; then echo "Passed Variable Check"; else echo -e "An error occured, You may be missing one or more variables below, or some variable my have been protected:\nCI_COMMIT_TAG:${CI_COMMIT_TAG} - $MISSING_TAG\nAWS_ECR_REPO_NAME:$AWS_ECR_REPO_NAME $MISSING_REPO\nRegion:$AWS_REGION $MISSING_REGION\nCLUSTER:$CLUSTER\nSERVICE:$SERVICE" && exit 1; fi'
+    - python3 --version
+    - apt-get update
+    - apt-get -y install python3-pip
+    - pip3 install boto3 awscli
+    - apt-get -y install jq
+    - *auth
+    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ctp1/ctp_platform.git
+  script:
+    - echo "Retreiving image to rollback for $SERVICE from $DYNAMODB_TABLE in $DYNAMODB_REGION"
+    - RELEASE_VERSION=$(python3 ctp_platform/osmo/roll_back/read_dynamodb.py)
+    - echo "Rolling back to the following image version - $RELEASE_VERSION"
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $RELEASE_VERSION
+  after_script:
+    - rm -dr ctp_platform
+    - ls
+
+.deploy_script: &ideploy
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/python:3.10
+  before_script:
+    - *ctp
+    - 'if [[ ! -z "$CI_COMMIT_TAG" && "$AWS_ECR_REPO_NAME" && "$AWS_REGION" && "$CLUSTER" && "$SERVICE" ]]; then echo "Passed Variable Check"; else echo -e "An error occured, You may be missing one or more variables below, or some variable my have been protected:\nCI_COMMIT_TAG:${CI_COMMIT_TAG} - $MISSING_TAG\nAWS_ECR_REPO_NAME:$AWS_ECR_REPO_NAME $MISSING_REPO\nRegion:$AWS_REGION $MISSING_REGION\nCLUSTER:$CLUSTER\nSERVICE:$SERVICE" && exit 1; fi'
+    - python3 --version
+    - apt-get update
+    - apt-get -y install python3-pip
+    - pip3 install boto3 awscli
+    - apt-get -y install jq
+    - *auth
+    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ctp1/ctp_platform.git
+  script:
+    - chmod 755 ctp_platform/osmo/*
+    - PREVIOUS_IMAGE=$(python3 ctp_platform/osmo/roll_back/get_ecs_image.py)
+    - export PREVIOUS_IMAGE=${PREVIOUS_IMAGE}
+    - echo "Existing image (to be used for rollback) - ${PREVIOUS_IMAGE}"
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - export RELEASE_VERSION=${RELEASE_VERSION}
+    - echo $RELEASE_VERSION
+    - echo "Updating DynamoDB table $DYNAMODB_TABLE with the previous and current image"
+    - python3 ctp_platform/osmo/roll_back/update_dynamodb.py
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - echo "Starting the ECS Deployment"
+    - ctp_platform/scripts/ecs-deploy -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+  after_script:
+    - rm -dr ctp_platform
+    - ls
+
+.deploy_script_eu: &ideploy_eu
+  before_script:
+    - *ctp
+    - *auth_eu
+    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ctp1/ctp_platform.git
+  script:
+    - echo $RELEASE_VERSION
+    - RELEASE_VERSION=$( echo "$DEPLOY_TO" |grep -Eq "prd|stg|qa" && echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release || echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+
+.deploy_script_global: &ideploy_global
+  before_script:
+    - *ctp
+    - 'if [[ ! -z "$CI_COMMIT_TAG" && "$AWS_ECR_REPO_NAME" && "$AWS_REGION" && "$CLUSTER" && "$SERVICE" ]]; then echo "Passed Variable Check"; else echo -e "An error occured, You may be missing one or more variables below, or some variable my have been protected:\nCI_COMMIT_TAG:${CI_COMMIT_TAG} - $MISSING_TAG\nAWS_ECR_REPO_NAME:$AWS_ECR_REPO_NAME $MISSING_REPO\nRegion:$AWS_REGION $MISSING_REGION\nCLUSTER:$CLUSTER\nSERVICE:$SERVICE" && exit 1; fi'
+    - *auth_global
+    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ctp1/ctp_platform.git
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+
+
+.push_script: &ipushProd
+  before_script:
+    - *ctp
+    - *auth
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - echo $RELEASE_VERSION
+  script:
+    - echo "Authenticating into NonProd ECR $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com"
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - echo $IMAGE:$RELEASE_VERSION
+    - docker pull $IMAGE:$RELEASE_VERSION
+    - docker tag $IMAGE:$RELEASE_VERSION $AWS_ECR_REPO_NAME
+    - REMOVE_SNAPSHOT=$(echo ${RELEASE_VERSION%-*})
+    - CUSTOM_IMAGE_TAG=$(echo ${REMOVE_SNAPSHOT}-release)
+    - docker tag $AWS_ECR_REPO_NAME ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    - docker image ls
+    - *authprod
+    - echo "Authenticating into Prod ECR $PROD_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com"
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker push ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    - docker image rm $IMAGE:$RELEASE_VERSION
+    - docker image rm ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+
+.push_script_global_helper: &push_global_helper |
+  #!/usr/bin/env bash
+  echo "=====   ${ACCOUNT_TYPE} AWS Login   ====="
+  echo "=====   Authenticating.........   ====="
+  if [[ "$PUSH_DESTINATION" == "prod" || "$PUSH_DESTINATION" == "stgif" || "$PUSH_DESTINATION" == "stg" ]]
+  then
+    REMOVE_SNAPSHOT=$(echo ${RELEASE_VERSION%-*})
+    CUSTOM_IMAGE_TAG=$(echo ${REMOVE_SNAPSHOT}-release)
+    docker tag $AWS_ECR_REPO_NAME ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    docker push ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    if [[ "$DUAL" == "true" ]]
+    then
+      echo "Pushing Image to Dual Region $ECR_REGION_DUAL"
+      docker tag $AWS_ECR_REPO_NAME ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+      aws ecr get-login-password --region $ECR_REGION_DUAL | docker login --username AWS --password-stdin ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com
+      docker push ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+      docker image rm ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    fi
+    docker image rm ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+  else
+    docker tag $AWS_ECR_REPO_NAME ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION
+    docker push ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION
+    if [[ "$DUAL" == "true" ]]
+    then
+      echo "Pushing Image to Dual Region $ECR_REGION_DUAL"
+      docker tag $AWS_ECR_REPO_NAME ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION
+      aws ecr get-login-password --region $ECR_REGION_DUAL | docker login --username AWS --password-stdin ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com
+      docker push ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION
+      docker image rm ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION_DUAL.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION
+    fi
+    docker image rm ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION;
+  fi
+
+.push_script_global: &ipushGlobal
+  before_script:
+    - *ctp
+    - 'if [[ ! -z "$CI_COMMIT_TAG" && "$AWS_ECR_REPO_NAME" && "$AWS_REGION" ]]; then echo "Passed Variable Check"; else echo -e "An error occured, You may be missing one or more variables below, or some variable my have been protected:\nCI_COMMIT_TAG:${CI_COMMIT_TAG} - $MISSING_TAG\nAWS_ECR_REPO_NAME:$AWS_ECR_REPO_NAME $MISSING_REPO\nRegion:$AWS_REGION $MISSING_REGION" && exit 1; fi'
+    - *auth_global
+    - RELEASE_VERSION=$(echo ${IMAGE_TO_PUSH})
+    - echo $RELEASE_VERSION
+    - echo "PUSH_DESTINATION - $PUSH_DESTINATION"
+  script:
+    - echo "Authenticating into NonProd ECR $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com"
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - echo $IMAGE:$RELEASE_VERSION
+    - docker pull $IMAGE:$RELEASE_VERSION
+    - docker tag $IMAGE:$RELEASE_VERSION $AWS_ECR_REPO_NAME
+    - *auth_assumme
+    - echo "Authenticating into ${ASSUME_ROLE_ACCOUNT_ID} ECR ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com"
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com
+    # - if [[ "$PUSH_DESTINATION" == 'prod' ]]; then REMOVE_SNAPSHOT=$(echo ${RELEASE_VERSION%-*}) && CUSTOM_IMAGE_TAG=$(echo ${REMOVE_SNAPSHOT}-release) && docker tag $AWS_ECR_REPO_NAME ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG && docker push ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG && docker image rm ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG; else docker tag $AWS_ECR_REPO_NAME ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION && docker push ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION && docker image rm ${ASSUME_ROLE_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$RELEASE_VERSION; fi
+    - *push_global_helper
+    - docker image ls
+    - docker image rm $IMAGE:$RELEASE_VERSION
+
+
+################################
+# Builds & Test
+################################
+test:
+  <<: *cbuild
+  stage: test
+  script:
+    - mvn $MAVEN_CLI_OPTS clean
+    - mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent test
+  only:
+    - merge_requests
+    - develop
+
+build:code:
+  <<: *cbuild
+  stage: code-build
+  artifacts:
+    paths:
+      - $CACHE_PATH
+    expire_in: 30 days
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+
+################################
+# Scan Code
+################################
+
+scan:jfrog:
+  <<: *jfrog
+  stage: code-build
+  only:
+    variables:
+      - $JOB == "jfrog"
+
+scan:sonar:
+  <<: *cscan
+  stage: verification
+  rules:
+    - if: '$JOB == "build"'
+    # - if: '$JOB == "eu-build"'
+    #- if: '$JOB == "eubuild"'
+    - if: '$JOB == "tkm-build"'
+    - if: '$JOB == "au-build"'
+
+################################
+# Builds Images
+################################
+build:image:
+  # <<: *ibuild
+  <<: *ibuild_global
+  stage: image-build
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $JOB == "build"
+
+build:image:eu:
+  <<: *ibuild_eu
+  stage: image-build
+  variables:
+    <<: *eu_dev_variables
+  rules:
+    - if: '$JOB == "eubuild"'
+    - if: '$JOB == "eu-build"'
+
+build:image:tkm:
+  <<: *ibuild_tkm
+  stage: image-build
+  variables:
+    <<: *tkm_dev_variables
+  only:
+    variables:
+      - $JOB == "tkm-build"
+
+################################
+# Container
+################################
+gtc_scan:na:
+  <<: *gtc_scan
+  variables:
+    <<: *dev_variables
+  rules:
+    - if: '$JOB == "build"'
+
+gtc_scan:eu:
+  <<: *gtc_scan
+  variables:
+    <<: *eu_dev_variables
+  rules:
+    - if: '$JOB == "eu-build"'
+    - if: '$JOB == "eubuild"'
+
+gtc_scan:tkm:
+  <<: *gtc_scan
+  variables:
+    <<: *tkm_dev_variables
+  rules:
+    - if: '$JOB == "tkm-build"'
+
+################################
+# Rollback
+################################
+rollback:dev:
+  <<: *irollback
+  stage: rollback
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $ROLLBACK == "true" && $ROLLBACK_TO == "17cydev"
+
+rollback:qa:
+  <<: *irollback
+  stage: rollback
+  variables:
+    <<: *qa_variables
+  only:
+    variables:
+      - $ROLLBACK == "true" && $ROLLBACK_TO == "17cyqa"
+
+rollback:stg:
+  <<: *irollback
+  stage: rollback
+  variables:
+    <<: *stg_variables
+  only:
+    variables:
+      - $ROLLBACK == "true" && $ROLLBACK_TO == "17cystg"
+
+rollback:prod:
+  <<: *irollback
+  stage: rollback
+  variables:
+    <<: *prod_variables
+  script:
+    - echo "Retreiving image to rollback for $SERVICE from $DYNAMODB_TABLE in $DYNAMODB_REGION"
+    - RELEASE_VERSION=$(python3 ctp_platform/osmo/roll_back/read_dynamodb.py)
+    - echo "Rolling back to the following image version - $RELEASE_VERSION"
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $RELEASE_VERSION
+  only:
+    variables:
+      - $ROLLBACK == "true" && $ROLLBACK_TO == "17cyprod"
+
+################################
+# Approval stages
+################################
+approve:stg:
+  stage: approve-stg
+  needs: [deploy:qa]
+  only:
+    variables:
+      - $DEPLOY_TO == "17cy"
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:stg:au:
+  stage: approve-stg-au
+  needs: [deploy:qa:au]
+  only:
+    variables:
+      - $DEPLOY_TO == "InMarket-AU"
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage-au
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:stg:eu:
+  stage: approve-stg-eu
+  needs: [deploy:qa:eu]
+  only:
+    variables:
+      - $DEPLOY_TO == "eustg"
+      - $DEPLOY_TO == "eu-stg"
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:stg:tkm:
+  stage: approve-stg-tkm
+  needs: [deploy:dev:tkm]
+  only:
+    variables:
+      - $DEPLOY_TO == "eustg"
+      - $DEPLOY_TO == "eu-stg"
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+  # when: manual
+################################
+# Deploys
+################################
+deploy:dev:
+  <<: *ideploy
+  stage: deploy
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cydev"
+
+deploy:qa:
+  <<: *ideploy
+  stage: deploy
+  variables:
+    <<: *qa_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cyqa"
+
+deploy:stg:
+  <<: *ideploy
+  stage: deploy-stg
+  needs: [approve:stg]
+  variables:
+    <<: *stg_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cystg"
+  when: manual
+##################### EU #################################
+deploy:dev:eu:
+  <<: *ideploy_eu
+  stage: deploy
+  variables:
+    <<: *eu_dev_variables
+  rules:
+    - if: '$DEPLOY_TO == "17cydeveu"'
+    - if: '$DEPLOY_TO == "eu-dev"'
+
+deploy:dev2:eu:
+  <<: *ideploy_eu
+  stage: deploy
+  variables:
+    <<: *eu_dev2_variables
+  rules:
+    - if: '$DEPLOY_TO == "17cydev2eu"'
+    - if: '$DEPLOY_TO == "eu-dev2"'
+
+deploy:qa:eu:
+  <<: *ideploy_eu
+  stage: deploy
+  variables:
+    <<: *eu_qa_variables
+  rules:
+    - if: '$DEPLOY_TO == "euqa"'
+    - if: '$DEPLOY_TO == "eu-qa"'
+
+deploy:qa2:eu:
+  <<: *ideploy_eu
+  stage: deploy
+  variables:
+    <<: *eu_qa2_variables
+  rules:
+    - if: '$DEPLOY_TO == "euqa2"'
+    - if: '$DEPLOY_TO == "eu-qa2"'
+
+deploy:stg:eu:
+  <<: *ideploy_eu
+  stage: deploy-stg-eu
+  needs: [approve:stg:eu]
+  variables:
+    <<: *eu_stg_variables
+  rules:
+    - if: '$DEPLOY_TO == "eustg"'
+    - if: '$DEPLOY_TO == "eu-stg"'
+############################### AU ###########################
+deploy:qa:au:
+  <<: *ideploy_au
+  stage: deploy
+  needs: [build:image:au]
+  variables:
+    <<: *au_qa_variables
+  rules:
+    - if: '$DEPLOY_TO == "InMarket-AU"'
+
+deploy:stg:au:
+  <<: *ideploy_au
+  stage: deploy-stg-au
+  needs: [approve:stg:au]
+  variables:
+    <<: *au_stg_variables
+  rules:
+    - if: '$DEPLOY_TO == "InMarket-AU"'
+  when: manual
+##################### TKM #################################
+deploy:dev:tkm:
+  <<: *ideploy_global
+  stage: deploy
+  variables:
+    <<: *tkm_dev_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "tkm-dev"
+
+deploy:stg:tkm:
+  <<: *ideploy_global
+  stage: deploy-stg-tkm
+  needs: [approve:stg:tkm]
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - echo $SERVICE_ROLE
+    - echo $AWS_REGION
+    - echo $CLUSTER
+    - echo $SERVICE
+    - echo $IMAGE:$RELEASE_VERSION
+    - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+  variables:
+    <<: *tkm_stg_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "tkm-stg"
+
+deploy:stgif:tkm:
+  <<: *ideploy_global
+  stage: deploy-stgif-tkm
+  needs: [approve:stg:tkm]
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - echo $SERVICE_ROLE
+    - echo $AWS_REGION
+    - echo $CLUSTER
+    - echo $SERVICE
+    - echo $IMAGE:$RELEASE_VERSION
+    - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+  variables:
+    <<: *tkm_stgif_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "tkm-stgif"
+#################################################################
+#############              PUSH IMAGE              ##############
+#################################################################
+push:stg:eu:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *eu_dev_variables
+  rules:
+    - if: '$PUSH_TO == "eu-stg"'
+
+push:qa:eu:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *eu_stg_variables
+  rules:
+    - if: '$PUSH_TO == "eu-qa"'
+
+push:qa2:eu:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *eu_stg_variables
+  rules:
+    - if: '$PUSH_TO == "eu-qa2"'
+
+push:prd:eu:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *eu_qa_variables
+  rules:
+    - if: '$PUSH_TO == "eu-prd"'
+
+push:stg:tkm:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *tkm_dev_variables
+  only:
+    variables:
+      - $PUSH_TO == "tkm-stg"
+
+push:stgif:tkm:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *tkmstgifpush_variables
+  only:
+    variables:
+      - $PUSH_TO == "tkm-stgif"
+
+push:prod:tkm:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *tkmprdpush_variables
+  only:
+    variables:
+      - $PUSH_TO == "tkm-prod"
+
+push:prod:
+  <<: *ipushGlobal
+  stage: push-image
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $PUSH_TO == "17cyprod"
+
+#################################################################
+#############             PROD APPROVAL             ##############
+#################################################################
+approve:prod:
+  stage: approve-prod
+  needs: [deploy:stg:east1,deploy:stg:west2]
+  only:
+    variables:
+      - $DEPLOY_TO == "17cy"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:prod:au:
+  stage: approve-prod-au
+  needs: [deploy:stg:au]
+  only:
+    variables:
+      - $DEPLOY_TO == "au-prod"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:prod:eu:
+  stage: approve-prod-eu
+  needs: [deploy:stg:eu]
+  only:
+    variables:
+      - $DEPLOY_TO == "eu-prd"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:prod:tkm:
+  stage: approve-prod-tkm
+  needs: [deploy:stg:tkm]
+  only:
+    variables:
+      - $DEPLOY_TO == "tkm-prod"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+#################################################################
+#############             PROD DEPLOY              ##############
+#################################################################
+deploy:prod:tkm:
+  <<: *ideploy_global
+  stage: deploy-prod-tkm
+  needs: [push:prod:tkm, approve:prod:tkm]
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - echo $SERVICE_ROLE
+    - echo $AWS_REGION
+    - echo $CLUSTER
+    - echo $SERVICE
+    - echo $IMAGE:$RELEASE_VERSION
+    - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+  variables:
+    <<: *tkm_prd_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "tkm-prod"
+
+deploy:prod:
+  <<: *ideploy
+  stage: deploy-prod
+  needs: [push:prod, approve:prod]
+  script:
+    - chmod 755 ctp_platform/osmo/*
+    - PREVIOUS_IMAGE=$(python3 ctp_platform/osmo/roll_back/get_ecs_image.py)
+    - export PREVIOUS_IMAGE=${PREVIOUS_IMAGE}
+    - echo "Existing image (to be used for rollback) - ${PREVIOUS_IMAGE}"
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release)
+    - export RELEASE_VERSION=${RELEASE_VERSION}
+    - echo $RELEASE_VERSION
+    - echo "Updating DynamoDB table $DYNAMODB_TABLE with the previous and current image"
+    - python3 ctp_platform/osmo/roll_back/update_dynamodb.py
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+  variables:
+    <<: *prod_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cyprod"
+
+deploy:prod:eu:
+  <<: *ideploy_eu
+  stage: deploy-prod-eu
+  needs: [approve:prod:eu]
+  variables:
+    <<: *eu_prd_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "eu-prd"
+
+deploy:prod:au:
+  <<: *ideploy_au
+  stage: deploy-prod-au
+  needs: [approve:prod:au]
+  variables:
+    <<: *eu_prd_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "au-prod"

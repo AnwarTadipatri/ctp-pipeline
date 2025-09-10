@@ -1,0 +1,303 @@
+#image: python:latest
+
+# default:
+#   tags:
+#     - 17cyk8sjfrog
+#   retry:
+#     max: 2
+#     when: runner_system_failure
+
+# include:
+#   - template: Secret-Detection.gitlab-ci.yml
+
+# secret_detection:
+#   variables:
+#     SECRET_DETECTION_HISTORIC_SCAN: "true"
+
+# variables:
+#   MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
+#   MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
+#   GIT_DEPTH: 2
+#   #DOCKER_DIRVER: "overlay2"
+#   #DOCKER_TLS_CERTDIR: ""
+#   #DOCKER_HOST: tcp://docker:2375
+#   DEV_REGION: "us-east-1"
+#   QA_REGION: "us-east-2"
+#   STG_REGION: "us-east-1"
+#   PROD_REGION: "us-east-1"
+#   AWS_ECR_REPO_NAME: "oneapp/one-vehicle-products-legacy-apigw"
+#   DEV_CLUSTER_NAME: "ctp-apigw-dev-oneapp-cluster"
+#   DEV_SERVICE_NAME: "ctp-apigw-dev-one-vpl"
+#   QA_CLUSTER_NAME: "ctp-apigw-qa-oneapp-cluster"
+#   QA_SERVICE_NAME: "ctp-apigw-qa-one-vpl"
+#   STG_CLUSTER_NAME: "ctpa-ecs-oneapp-stg-us-east-1-ecs-cluster"
+#   STG_SERVICE_NAME: "ctpa-oneapp-one-vpl-stg-us-east-1"
+#   PROD_CLUSTER_NAME: "ctp-apigw-prod-oneapp-cluster"
+#   PROD_SERVICE_NAME: "ctp-apigw-prod-one-vpl"
+
+# .dev_variables: &dev_variables
+#   STAGE: dev
+#   AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+#   ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+#   SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+#   AWS_REGION: ${DEV_REGION}
+#   CLUSTER: ${DEV_CLUSTER_NAME}
+#   SERVICE: ${DEV_SERVICE_NAME}
+#   IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/${AWS_ECR_REPO_NAME}"
+#   SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+
+# .qa_variables: &qa_variables
+#   STAGE: qa
+#   AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+#   ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+#   SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+#   AWS_REGION: ${QA_REGION}
+#   CLUSTER: ${QA_CLUSTER_NAME}
+#   SERVICE: ${QA_SERVICE_NAME}
+#   IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/${AWS_ECR_REPO_NAME}"
+
+# .stg_variables: &stg_variables
+#   STAGE: stg
+#   AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+#   ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+#   SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+#   AWS_REGION: ${STG_REGION}
+#   CLUSTER: ${STG_CLUSTER_NAME}
+#   SERVICE: ${STG_SERVICE_NAME}
+#   IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/${AWS_ECR_REPO_NAME}"
+
+# .prod_variables: &prod_variables
+#   STAGE: prod
+#   AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+#   ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+#   SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+#   AWS_REGION: ${PROD_REGION}
+#   CLUSTER: ${PROD_CLUSTER_NAME}
+#   SERVICE: ${PROD_SERVICE_NAME}
+#   IMAGE: "${PROD_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/${AWS_ECR_REPO_NAME}"
+#   SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+
+# cache:
+#   paths:
+#     - .m2/repository
+#     - target/
+
+# stages:
+#   - test
+#   - code-build
+#   - verification
+#   - image-build
+#   - lw-scan
+#   - push-prod
+#   - deploy
+
+# .cbuild_script: &cbuild
+#   before_script:
+#     - java -version
+#   script:
+#     - mvn $MAVEN_CLI_OPTS clean
+#     - mvn $MAVEN_CLI_OPTS package
+#   after_script:
+#     - ls target
+    
+.scan_script: &cscan
+  before_script:
+    # - apt install unzip wget -y
+    # - wget https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-4.2.0.1873-linux.zip
+    # - unzip sonar-scanner-cli-4.2.0.1873-linux.zip -d /opt/
+    # - mv /opt/sonar-scanner-4.2.0.1873-linux/ /opt/sonar-scanner
+  script: 
+    - mvn $MAVEN_CLI_OPTS verify sonar:sonar -Dsonar.host.url=$SONAR_HOST -Dsonar.login=$SONAR_TOKEN -Dsonar.qualitygate.wait=true
+
+.ibuild_script: &ibuild
+  before_script:
+    #- apk add --update python3 py-pip
+    #- pip install awscli --upgrade
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - echo $CI_COMMIT_TAG
+    #- $(aws ecr get-login --no-include-email --region us-east-1)
+    - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+    - docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot .
+    - docker push $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+
+.deploy_script: &ideploy
+  before_script:
+    #- apt update
+    #- apt install jq -y
+    #- pip install awscli --upgrade
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    # - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.toyotaconnected.net/tmna-ct/ctp_platform.git
+    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ctp1/ctp_platform.git
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+
+.container_script: &lwScan
+  before_script:
+    - export LW_ACCOUNT=$CTP_LW_ACCOUNT
+    - export LW_API_KEY=$CTP_LW_API_KEY
+    - export LW_SECRET_KEY=$CTP_LW_SECRET_KEY
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - lacework vulnerability scan run ${AWS_ACCOUNT_ID}.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com $AWS_ECR_REPO_NAME $RELEASE_VERSION --poll --noninteractive --details -a $LW_ACCOUNT -k $LW_API_KEY -s $LW_SECRET_KEY --packages
+    #- lacework vulnerability container scan ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com $AWS_ECR_REPO_NAME $RELEASE_VERSION --poll --noninteractive --details -a $LW_ACCOUNT -k $LW_API_KEY -s $LW_SECRET_KEY --packages
+
+.push_script: &ipushProd
+  before_script:
+    #- apk add --update python3 py-pip bash
+    #- pip install awscli --upgrade
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+  script:
+   # - $(aws ecr get-login --no-include-email --region us-east-1)
+    - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+    - docker pull $IMAGE:$RELEASE_VERSION
+    - docker tag $IMAGE:$RELEASE_VERSION $AWS_ECR_REPO_NAME
+    - REMOVE_SNAPSHOT=$(echo ${RELEASE_VERSION%-*})
+    - CUSTOM_IMAGE_TAG=$(echo ${REMOVE_SNAPSHOT}-release)
+    - docker tag $AWS_ECR_REPO_NAME ${PROD_ACCOUNT_ID}.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    - docker image ls
+    - session_name="${CI_PROJECT_NAME}-${CI_BUILD_ID}-`date +%Y%m%d`"
+    - sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+    - AWS_ACCESS_KEY_ID=$(echo $sts | awk '{print $1}')
+    - AWS_SECRET_ACCESS_KEY=$(echo $sts | awk '{print $2}')
+    - AWS_SESSION_TOKEN=$(echo $sts | awk '{print $3}')
+    - export AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+    - export AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+    - export AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN}
+    - aws sts get-caller-identity
+    #- $(aws ecr get-login --no-include-email --region us-east-1)
+    - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $PROD_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+    - docker push ${PROD_ACCOUNT_ID}.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+
+# #Maven Build
+# test:
+#   <<: *cbuild
+#   stage: test
+#   image: registry.gitlab.com/ctp1/docker-registry:maven-3-openjdk-8
+#   script:
+#     - mvn $MAVEN_CLI_OPTS clean
+#     - mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent test
+#   tags:
+#     - 17cyk8sjfrog
+#   only:
+#     - merge_requests
+#     - develop-pipeline
+
+# code_build:
+#   <<: *cbuild
+#   stage: code-build
+#   image: registry.gitlab.com/ctp1/docker-registry:maven-3-openjdk-8
+#   artifacts:
+#     paths:
+#       - target
+#     expire_in: 30 days
+#   tags:
+#     - 17cyk8sjfrog
+#   only:
+#     variables:
+#       - $JOB == "build"
+      
+# sonar_scan:
+#   <<: *cscan
+#   stage: verification
+#   image: registry.gitlab.com/ctp1/docker-registry:maven-3-openjdk-8
+#   tags:
+#     - 17cyk8sjfrog
+#   only:
+#     variables:
+#       - $JOB == "build"
+
+# image_build:
+#   <<: *ibuild
+#   #services:
+#    # - docker:dind
+#   #image: docker:stable
+#   stage: image-build
+#   variables:
+#     <<: *dev_variables
+#   tags:
+#     - 17cyk8sjfrog
+#   only:
+#     variables:
+#       - $JOB == "build"
+
+# container_scan:
+#   <<: *lwScan
+#   image: techallylw/lacework-cli:latest
+#   stage: lw-scan
+#   variables:
+#     <<: *dev_variables
+#   rules:
+#     - if: '$JOB == "build"'
+
+# # Deploy to various environment
+# deploy:dev:
+#   <<: *ideploy
+#   stage: deploy
+#   variables:
+#     <<: *dev_variables
+#   only:
+#     variables:
+#       - $DEPLOY_TO == "17cydev"
+
+# deploy:qa:
+#   <<: *ideploy
+#   stage: deploy
+#   variables:
+#     <<: *qa_variables
+#   only:
+#     variables:
+#       - $DEPLOY_TO == "17cyqa"
+
+# deploy:stg:
+#   <<: *ideploy
+#   stage: deploy
+#   variables:
+#     <<: *stg_variables
+#   only:
+#     variables:
+#       - $DEPLOY_TO == "17cystg"
+
+# push:prod:
+#   <<: *ipushProd
+#   #services:
+#    # - docker:dind
+#   #image: docker:stable
+#   stage: push-prod
+#   variables:
+#     <<: *dev_variables
+#   tags:
+#     - 17cyk8sjfrog
+#   only:
+#     variables:
+#       - $PUSH_TO == "17cyprod"
+
+# deploy:prod:
+#   <<: *ideploy
+#   stage: deploy
+#   script:
+#     - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release)
+#     - echo $RELEASE_VERSION
+#     - chmod 755 ctp_platform/scripts/ecs-deploy
+#     - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+#   variables:
+#     <<: *prod_variables
+#   only:
+#     variables:
+#       - $DEPLOY_TO == "17cyprod"

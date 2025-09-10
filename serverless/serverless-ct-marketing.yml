@@ -1,0 +1,411 @@
+---
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+cache:
+  key: $CI_COMMIT_REF_SLUG
+  paths:
+    - .npm/
+
+variables:
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "build"
+    description: "Choose 'build' from options"
+  DEPLOY_TO:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "17cydev"
+      - "17cy"
+      - "InMarket-AU"
+    description: "Choose 'deploy to qa & stg' from options"
+  TEMPLATE:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "sam_template.yml"
+      - "EnricherTransformer"
+      - "Enricher_Extended"
+      - "UploadSftp_template"
+      - "ssm-params"
+      - "DataRetriever"
+    description: "Choose 'template' from options"
+
+  DEV_REGION: "us-east-2"
+  QA_REGION: "us-east-2"
+  STG_REGION: "us-east-2"
+  PROD_REGION: "us-east-2"
+  # By default the build fails for compile time warnings as those are treated as errors, so changing it
+  CI: ''
+  BU_VALUE: "ConnectedTechnologies"
+  APP_TEAM_VALUE: "CT-Marketing-Platform"
+  SERVICE_VALUE: "CTMP-CCPA-Integration"
+  TEMPLATE_REGISTRY_HOST: 'registry.gitlab.com'
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${DEV_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  STACK_NAME: "ctmp-ccpa-integration-dev"
+  BUILD_ARTIFACT_BUCKET: "ctmp-build-artifacts"
+  BUILD_ARTIFACT_FOLDER: "ctmp-ccpa-integration"
+
+.stg_variables: &stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  STACK_NAME: "ctmp-ccpa-integration-stg"
+  BUILD_ARTIFACT_BUCKET: "ctmp-build-artifacts"
+  BUILD_ARTIFACT_FOLDER: "ctmp-ccpa-integration"
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  STACK_NAME: "ctmp-ccpa-integration"
+  BUILD_ARTIFACT_BUCKET: "ctmp-build-artifacts-prod"
+  BUILD_ARTIFACT_FOLDER: "ctmp-ccpa-integration"
+
+stages:
+  - test
+  - scan
+  - build
+  - code-scan
+  - deploy
+  - approve-stg
+  - deploy-stg
+  - approve-prod
+  - deploy-prod
+
+.build_common: &build-common
+  script:
+    - apt update
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - chmod -R 0755 build-artifact.sh
+    - ./build-artifact.sh
+    - chmod -R 0755 dist
+    - aws s3 cp dist s3://$BUILD_ARTIFACT_BUCKET/$STAGE/$BUILD_ARTIFACT_FOLDER/ --recursive --cache-control 'max-age=0'
+    - rm -rf dist
+
+.deploy_script: &ideploy
+  script:
+    - apt update
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - wget https://github.com/aws/aws-sam-cli/releases/download/v1.24.1/aws-sam-cli-linux-x86_64.zip
+    - unzip aws-sam-cli-linux-x86_64.zip -d sam-installation
+    - ./sam-installation/install
+    - sam --version
+    - echo "Using CloudFormation template= cloudformation/$TEMPLATE"
+    - ls -l cloudformation/
+
+    - sam package 
+      --template cloudformation/$TEMPLATE
+      --output-template-file package.yml
+      --s3-bucket ctmp-build-artifacts
+
+    - sam deploy
+      --template-file package.yml
+      --stack-name $STACK_NAME
+      --capabilities CAPABILITY_IAM
+      --tags BU=$BU_VALUE Env=$STAGE Application=$APP_TEAM_VALUE Team=$APP_TEAM_VALUE Service=$SERVICE_VALUE
+      --region us-east-2
+      --no-fail-on-empty-changeset
+      --parameter-overrides IdentityNameParameter=ctmp
+      --parameter-overrides $(jq -r 'to_entries[] | "\(.key)=\(.value)"' cloudformation/$STAGE/properties.json)
+    - chmod -R 0755 cloudformation/scripts/validate.sh
+    - ./cloudformation/scripts/validate.sh
+#############################   DEPENDENCY SCAN ##############################
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"' 
+  dependencies: [sonar_scan]
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  script:
+    - apk add --no-cache jq
+    - |
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-dependency_scanning]
+#############                 SBOM                 ##############
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+#############             SECRET DETECTION         ##############
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonar_scan]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+#############                 SAST                 ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonar_scan]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+######################################################################################################################
+unit_test:
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/node:20.8
+  before_script:
+    - apt-get update && apt-get install -y build-essential python3
+    - npm install --force --loglevel verbose
+  script:
+    - npm run cover
+  artifacts:
+     paths:
+       - coverage/lcov.info
+  rules:
+    - if: '$JOB == "build"'
+
+sonar_scan:
+  stage: test
+  image:
+    name: $JFROG_DOCKER_HUB_ARTIFACTORY/sonarsource/sonar-scanner-cli:latest
+    entrypoint: ['']
+  needs:
+   - job: unit_test
+     artifacts: true
+  script:
+   - echo "run sonar scanner"
+   - unset SONAR_TOKEN        #unset sonar token due to duplicate token issue
+   - sonar-scanner -X -Dsonar.sources=. -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN
+  rules:
+    - if: '$JOB == "build"'
+  allow_failure: true
+####################################
+build:
+  <<: *build-common
+  stage: build
+  rules:
+    - if: '$DEPLOY_TO == "17cydev"'
+      variables:
+        <<: *dev_variables
+    - if: '$DEPLOY_TO == "17cystg" && $CI_COMMIT_REF_NAME =~ /^release\/202503$/'
+      variables:
+        <<: *stg_variables
+    - if: '$DEPLOY_TO == "17cyprod" && $CI_COMMIT_REF_NAME == "main"'
+      variables:
+        <<: *prod_variables
+########################### Deploy #########################
+deploy_dev:
+  <<: *ideploy
+  stage: deploy
+  variables:
+    <<: *dev_variables
+  only:
+    refs:
+      - /^feature/
+    variables:
+      - $DEPLOY_TO == "17cydev"
+
+##Deploy to stage
+approve_stg:
+  stage: approve-stg
+  needs: [deploy_dev]
+  only:
+    variables:
+      - $DEPLOY_TO == "17cystg"
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+
+deploy_stg:
+  <<: *ideploy
+  stage: deploy-stg
+  needs: [approve_stg]
+  variables:
+    <<: *stg_variables
+  only:
+    refs:
+      - /^release\/202503$/
+    variables:
+      - $DEPLOY_TO == "17cystg"
+
+# Deploy to Production
+approve_prod:
+  stage: approve-prod
+  needs: [deploy_stg]
+  only:
+    variables:
+      - $DEPLOY_TO == "17cyprod"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+
+deploy_prod:
+  <<: *ideploy
+  stage: deploy-prod
+  needs: [approve_prod]
+  variables:
+    <<: *prod_variables
+  only:
+    refs:
+      - /^main$/
+    variables:
+      - $DEPLOY_TO == "17cyprod"

@@ -1,0 +1,581 @@
+---
+default:
+#  image: node:latest
+  before_script:
+#    - apt update
+#    - apt install jq -y
+#    - npm install
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+image: $CHOFER_IMAGE
+
+variables:
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "build"
+      - "buildau"
+    description: "Choose 'build' from options"
+  DEPLOY_TO:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "QA"
+      - "STG"
+      - "PROD"
+      - "auqa"
+      - "austg"
+    description: "Choose 'deploy to qa & stg' from options"
+
+#### Global Variables
+  DEV_REGION: 'us-east-1'
+  QA_REGION: 'us-east-1'
+  STG_REGION: 'us-east-1'
+  PROD_REGION: 'us-east-1'
+  PREPROD_AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  PREPROD_ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  PREPROD_SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  PROD_AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  PROD_ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  PROD_SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  DEV_CDN_DISTRIBUTION_ID: 'EG7D4K43EAXB5'
+  QA_CDN_DISTRIBUTION_ID: 'E2HP92019I16SF'
+  STG_CDN_DISTRIBUTION_ID: 'E3GYA6HQBWGIDK'
+  PROD_CDN_DISTRIBUTION_ID: 'E3LLFF6G1SR44'
+  CHOFER_IMAGE: "$JFROG_DOCKER_HUB_ARTIFACTORY/ctp_golden_images/node/chofer-node-18-ubuntu20:latest"
+
+  #au
+  QAAU_REGION: "us-east-1"
+  STGAU_REGION: "us-east-1"
+  PRODAU_REGION: "us-east-1"
+  AU_NON_PROD_ACCOUT_ID: '201550068765'
+  AU_QA_ACCOUT_ID: '637423214105'
+  QAAU_DIST_ID: "E1I9NM0NRXWDGQ"
+  STGAU_DIST_ID: "E17KQE5WIGV6JJ"
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_REGION: ${DEV_REGION}
+  CLOUDFRONT_ID: ${DEV_CDN_DISTRIBUTION_ID}
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  AWS_REGION: ${QA_REGION}
+  CLOUDFRONT_ID: ${QA_CDN_DISTRIBUTION_ID}
+
+.stage_variables: &stg_variables
+  STAGE: stg
+  AWS_REGION: ${STG_REGION}
+  CLOUDFRONT_ID: ${STG_CDN_DISTRIBUTION_ID}
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  AWS_REGION: ${PROD_REGION}
+  CLOUDFRONT_ID: ${PROD_CDN_DISTRIBUTION_ID}
+  SERVICE_ROLE: 'arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}'
+
+####################### AU Variables ############################
+.qaau_variables: &qaau_variables
+  STAGE: qaau
+  AWS_ACCOUNT_ID: ${AU_QA_ACCOUT_ID}
+  ACCESS_KEY: ${AWS_AU_NON_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_AU_NON_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_REGION}
+  STGAU_DISTRIBUTION_ID: ${QAAU_DIST_ID}
+  S3_BUCKET_NAME: "ct-portal.qa.telematicsct.com.au"
+  SERVICE_ROLE: "arn:aws:iam::637423214105:role/ctp-cpe-terraform-role"
+
+.stgau_variables: &stgau_variables
+  STAGE: stgau
+  AWS_ACCOUNT_ID: ${AU_NON_PROD_ACCOUT_ID}
+  ACCESS_KEY: ${AWS_AU_NON_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_AU_NON_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_REGION}
+  STGAU_DISTRIBUTION_ID: ${STGAU_DIST_ID}
+  S3_BUCKET_NAME: "ct-portal.stg.telematicsct.com.au"
+  SERVICE_ROLE: ""
+
+.prodau_variables: &prodau_variables
+  STAGE: prodau
+  AWS_ACCOUNT_ID: ${AU_PROD_ACCOUT_ID}
+  ACCESS_KEY: ${AWS_AU_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_AU_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  STGAU_DISTRIBUTION_ID: ${PRODAU_DIST_ID}
+  S3_BUCKET_NAME: "ct-portal.stg.telematicsct.com.au"
+  SERVICE_ROLE: ""
+
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - .node_modules/
+
+include:
+  - local: ../scripts/*.py
+#  - template: Jobs/Container-Scanning.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+stages:
+  - coverage
+  - test
+  - scan
+  - build
+  - approve-stg
+  - approve-prod
+  - deploy
+
+
+.ctp_script: &ctp |
+    #!/usr/bin/env bash
+    echo ""
+    echo "             CCCCCCCCCCC       TTTTTTTTTTTTTTTTTTTTT     PPPPPPPPPPPPPPPP"
+    echo "          CCCCCCCCCCCCCCCC     TTTTTTTTTTTTTTTTTTTTT      PPPPPPPPPPPPPPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP        PPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP       PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP"
+    echo "          CCCCCCCCCCCCCCCCC            TTTTT              PPPPP"
+    echo "             CCCCCCCCCCC               TTTTT              PPPPP"
+    echo ""
+    echo "     You are using CTP's Centralized DevOps Pipeline for any pipeline related "
+    echo "     issues please understand the error before reaching out to ConnectedSamurais@toyota.com"
+    echo "     --------------------------------------------------------------------------------------"
+    echo ""
+
+test_ui:
+  stage: coverage
+  image: node:latest
+  before_script: []
+  script:
+    - npm install
+    - npm run test-coverage
+  artifacts:
+     paths:
+       - coverage/lcov.info
+
+sonarqube_analysis:
+  stage: test
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/sonarsource/sonar-scanner-cli:latest
+  before_script: []
+  needs:
+   - job: test_ui
+     artifacts: true
+  script:
+    - echo "run sonar scanner"
+    - sonar-scanner -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dproject.settings=sonar-project.properties
+#############   DEPENDENCY SCAN   ##############
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest #5.2.12
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+ 
+ds-analyzer:
+  before_script:
+#    - npm install
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  script:
+    - apk add --no-cache jq nodejs npm
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    # Ensure the file exists
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-dependency_scanning]
+################################ SBOM TEST  #############################
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"' 
+#############   SECRET DETECTION  ##############
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+secret-analyzer:
+  before_script:
+#    - apt update
+#    - apt install jq -y
+#    - npm install
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq nodejs npm
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+#############  SAST   ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+
+# Cache modules in between jobs
+
+.build: &build
+  before_script:
+    - *ctp
+    - apt update
+    - apt install jq -y
+    - npm install
+  script:
+    - npm run build -- --mode $STAGE
+  artifacts:
+    paths:
+      - dist/
+
+.publish_to_s3: &publishToS3
+  before_script:
+    - *ctp
+    - pip install awscli --upgrade
+#    - echo "Deploying to $STAGE"
+#    - cp .env.$STAGE .env  # Copy .env.qa to .env ->read correct env files
+#    - export $(grep -v '^#' .env | xargs)
+  script:
+    - export AWS_ACCESS_KEY_ID=$PREPROD_ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$PREPROD_SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - aws s3 cp dist/ s3://ctportal.$STAGE.telematicsct.com/navi/ --recursive
+    - aws cloudfront create-invalidation --region $AWS_REGION --distribution-id $CLOUDFRONT_ID --paths "/*"
+
+.publish_to_prod_s3: &publishToProdS3
+  before_script:
+    - *ctp
+    - apt update
+    - apt install jq -y
+    - apt-get install python3
+    - curl -sO https://bootstrap.pypa.io/get-pip.py
+    - python3 get-pip.py
+    - pip install awscli --upgrade
+  script:
+    - export AWS_ACCESS_KEY_ID=$PROD_ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$PROD_SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - session_name="${CI_PROJECT_ID}-${CI_BUILD_ID}-`date +%Y%m%d`"
+    - sts=($(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text) )
+    - export AWS_ACCESS_KEY_ID=${sts[0]} AWS_SECRET_ACCESS_KEY=${sts[1]} AWS_SESSION_TOKEN=${sts[2]}
+    - aws sts get-caller-identity
+    - aws s3 cp dist/ s3://ctportal.telematicsct.com/navi/ --recursive
+    - aws cloudfront create-invalidation --region $AWS_REGION --distribution-id $CLOUDFRONT_ID --paths "/*"
+
+#build:
+#  <<: *build
+#  stage: build
+#  variables:
+#    <<: *dev_variables
+#  rules:
+#    - if: '$JOB == "build"'
+
+
+#build_dev:
+#  <<: *build
+# stage: build
+#  variables:
+#    <<: *dev_variables
+#  rules:
+#    - if: '$JOB == "DEV"'
+
+build_qa:
+  <<: *build
+  stage: build
+  variables:
+    <<: *qa_variables
+  rules:
+    - if: '$DEPLOY_TO == "QA"'
+
+build_stg:
+  <<: *build
+  stage: build
+  variables:
+    <<: *stg_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "STG"
+
+build_prod:
+  <<: *build
+  stage: build
+  variables:
+    <<: *prod_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "PROD"
+
+deploy:qa:
+  <<: *publishToS3
+  stage: deploy
+  image: python:latest
+  variables:
+    <<: *qa_variables
+  rules:
+    - if: '$DEPLOY_TO == "QA"'
+
+deploy:stg:
+  <<: *publishToS3
+  stage: deploy
+  needs: 
+    - job: build_stg
+      artifacts: true
+    - job: approve:stg   
+  image: python:latest
+  variables:
+    <<: *stg_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "STG"
+################################
+# Approval stages
+################################
+approve:stg:
+  stage: approve-stg
+#  needs: [deploy:qa]
+#  variables: 
+#    <<: *stg_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "STG"
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+
+
+deploy:prod:
+  <<: *publishToProdS3
+  stage: deploy
+  needs: 
+    - job: build_prod
+      artifacts: true
+    - job: approve:prod
+  variables:
+    <<: *prod_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "PROD"
+
+#################################################################
+#############             PROD APPROVAL             ##############
+#################################################################
+approve:prod:
+  stage: approve-prod
+#  needs: [deploy:stg]
+  only:
+    variables:
+      - $DEPLOY_TO == "PROD"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+
+
+.build_toyota_au: &aubuild
+  image: nikolaik/python-nodejs:python3.6-nodejs16-alpine
+  before_script:
+    - apk add --update python3 py-pip jq
+    - pip install awscli --upgrade
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - session_name="${CI_PROJECT_ID}-${CI_BUILD_ID}-`date +%Y%m%d`"
+    # - sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+    # - export AWS_ACCESS_KEY_ID=${sts[0]} AWS_SECRET_ACCESS_KEY=${sts[1]} AWS_SESSION_TOKEN=${sts[2]}
+    - sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "${session_name}")
+    - export AWS_ACCESS_KEY_ID=$(echo $sts | jq -r '.Credentials''.AccessKeyId')
+    - export AWS_SECRET_ACCESS_KEY=$(echo $sts | jq -r '.Credentials''.SecretAccessKey')
+    - export AWS_SESSION_TOKEN=$(echo $sts | jq -r '.Credentials''.SessionToken')
+    - aws sts get-caller-identity
+    - unset node
+    - unset npm
+    - wget https://nodejs.org/dist/v16.18.0/node-v16.18.0-linux-x64.tar.xz
+    - tar xvf node-v16.18.0-linux-x64.tar.xz
+    - mv node-v16.18.0-linux-x64 node-local
+    - chmod +x node-local/bin/*
+    - export NODE_HOME=$(pwd)/node-local
+    - export PATH=$NODE_HOME/bin:$PATH
+  script:
+    - npm prune
+    - npm install --unsafe-perm node-sass
+    - npm install phantomjs-prebuilt@2.1.16 --ignore-scripts
+    - npm install
+    - npm run build -- --mode $STAGE
+    - chmod -R 0755 dist/
+    - rm -Rf node-local
+    - rm node-v16.18.0-linux-x64.tar.xz
+    - aws s3 rm s3://${S3_BUCKET_NAME}/navi --recursive
+    - aws s3 cp dist/ s3://${S3_BUCKET_NAME}/navi --recursive
+    - aws cloudfront create-invalidation --distribution-id $STGAU_DISTRIBUTION_ID --paths /*
+  environment:
+    name: au_stage
+
+
+toyota_build_qaau:
+  <<: *aubuild
+  stage: build
+  variables:
+    <<: *qaau_variables
+  tags:
+    - 17cyplus-portal-ui
+  only:
+    variables:
+      - $JOB == "buildau"
+      - $DEPLOY_TO == "auqa"
+
+toyota_build_stgau:
+  <<: *aubuild
+  stage: build
+  variables:
+    <<: *stgau_variables
+  tags:
+    - 17cyplus-portal-ui
+  only:
+    variables:
+      - $JOB == "buildau"
+      - $DEPLOY_TO == "austg"

@@ -1,0 +1,810 @@
+default:
+  tags:
+    - 17cyplus-portal-ui
+  retry:
+    max: 2
+    when: runner_system_failure
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${DEV_REGION}
+  SERVICE_ROLE: 'arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}'
+  DEV_DISTRIBUTION_ID1: ${DEV_DIST_ID1}
+  DEV_DISTRIBUTION_ID2: ${DEV_DIST_ID2}
+  DEV_DISTRIBUTION_ID3: ${DEV_DIST_ID3}
+  DEV_DISTRIBUTION_ID4: ${DEV_DIST_ID4}
+  NAMESPACE: ${DEV_NAMESPACE}  #'tmna-ct/development'
+  TOKEN_VALUE: ${DEV_TOKEN_VALUE} #auth/dealerportal-jwt-dev/login #not provisioned; env not used
+  GITLAB_JWT_ROLE: 'gitlab_ci_dev'
+  SECRET_PATH: ${DEV_SECRET_PATH} #'tmna-ct/development/idp'
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_REGION}
+  QA_DISTRIBUTION_ID1: ${QA_DIST_ID1}
+  QA_DISTRIBUTION_ID2: ${QA_DIST_ID2}
+  QA_DISTRIBUTION_ID3: ${QA_DIST_ID3}
+  QA_DISTRIBUTION_ID4: ${QA_DIST_ID4}
+  NAMESPACE: ${QA_NAMESPACE} #'tmna-ct/qa'
+  TOKEN_VALUE: ${QA_TOKEN_VALUE} # auth/dealerportal-jwt-qa/login #not provisioned; env not used
+  GITLAB_JWT_ROLE: 'gitlab_ci_qa'
+  SECRET_PATH: ${QA_SECRET_PATH} #'tmna-ct/qa/idp'
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_variables: &stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  STG_DISTRIBUTION_ID1: ${STG_TOY_COM}
+  STG_DISTRIBUTION_ID2: ${STG_TOY_CA}
+  STG_DISTRIBUTION_ID3: ${STG_LEX_COM}
+  STG_DISTRIBUTION_ID4: ${STG_LEX_CA}
+  NAMESPACE: ${STG_NAMESPACE} #'tmna-ct/stg'
+  TOKEN_VALUE: ${STG_TOKEN_VALUE} #auth/dealerportal-jwt-stg/login
+  GITLAB_JWT_ROLE: 'gitlab_ci_stg'
+  SECRET_PATH: ${STG_SECRET_PATH} #'tmna-ct/stg/idp'
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  SERVICE_ROLE: 'arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}'
+  PROD_DISTRIBUTION_ID1: ${PROD_DIST_ID1}
+  PROD_DISTRIBUTION_ID2: ${PROD_DIST_ID2}
+  PROD_DISTRIBUTION_ID3: ${PROD_DIST_ID3}
+  PROD_DISTRIBUTION_ID4: ${PROD_DIST_ID4}
+  NAMESPACE:  ${PROD_NAMESPACE} #'tmna-ct/prod'
+  TOKEN_VALUE: ${PROD_TOKEN_VALUE} #auth/dealerportal-jwt-prod/login
+  GITLAB_JWT_ROLE: 'gitlab_ci_prod'
+  SECRET_PATH: ${PROD_SECRET_PATH} #'tmna-ct/prod/idp'
+  AWS_PROD_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - .node_modules/
+
+include:
+  - local: ../scripts/*.py
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+
+stages:
+  - coverage
+  - test
+  - scan
+  - build
+  - build-toyota-dealers-qa 
+  - toyota-dealers-approve-stg 
+  - build-toyota-dealers-stg
+  - toyota-dealers-approve-prod
+  - build-toyota-dealers-prod
+  - build-lexus-dealers-qa
+  - lexus-dealers-approve-stg 
+  - build-lexus-dealers-stg
+  - lexus-dealers-approve-prod
+  - build-lexus-dealers-prod   
+  - deploy
+
+.ctp_script: &ctp |
+    #!/usr/bin/env bash
+    echo ""
+    echo "             CCCCCCCCCCC       TTTTTTTTTTTTTTTTTTTTT     PPPPPPPPPPPPPPPP"
+    echo "          CCCCCCCCCCCCCCCC     TTTTTTTTTTTTTTTTTTTTT      PPPPPPPPPPPPPPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP        PPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP       PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP"
+    echo "          CCCCCCCCCCCCCCCCC            TTTTT              PPPPP"
+    echo "             CCCCCCCCCCC               TTTTT              PPPPP"
+    echo ""
+    echo "     You are using CTP's Centralized DevOps Pipeline for any pipeline related "
+    echo "     issues please understand the error before reaching out to ConnectedSamurais@toyota.com"
+    echo "     --------------------------------------------------------------------------------------"
+    echo ""
+
+test_ui:
+  stage: coverage
+  image: node:14-bullseye
+  variables:
+    CHROME_BIN: "/usr/bin/google-chrome"  # This will be used by default
+  before_script:
+    - apt-get update
+    - apt-get install -y wget gnupg
+    - wget -q -O - https://dl-ssl.google.com/linux/linux_signing_key.pub | apt-key add -
+    - sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" >> /etc/apt/sources.list.d/google-chrome.list'
+    - apt-get update
+    # Attempt to install Google Chrome
+    - |
+      if ! apt-get install -y google-chrome-stable; then
+        echo "Google Chrome installation failed, trying Chromium..."
+        apt-get install -y chromium
+        export CHROME_BIN="/usr/bin/chromium"
+      fi
+  script:
+    - npm install
+    - npm run coverage-jenkins
+  after_script:
+    - echo "Coverage report job completed"
+  artifacts:
+     paths:
+       - coverage/lcov.info
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  allow_failure: true
+  
+sonarqube_analysis:
+  stage: test
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/sonarsource/sonar-scanner-cli:latest
+  before_script: []
+  needs:
+   - job: test_ui
+     artifacts: true
+  script:
+    - echo "run sonar scanner"
+    - sonar-scanner -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dproject.settings=sonar-project.properties
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  allow_failure: true
+#############   DEPENDENCY SCAN   ##############
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [sonarqube_analysis]
+ 
+ds-analyzer:
+  before_script:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  script:
+    - apk add --no-cache jq nodejs npm
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [gemnasium-dependency_scanning]
+############# SBOM TEST  #######################
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [sonarqube_analysis]
+#############   SECRET DETECTION  ##############
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [sonarqube_analysis]
+
+secret-analyzer:
+  before_script:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq nodejs npm
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [secret_detection]
+#################  SAST   ######################
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [sonarqube_analysis]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_TAG'
+  dependencies: [gitlab-advanced-sast]
+##################################################################
+# -toyota builds
+.build_toyota_dev: &devtbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-toyota-dealers:en
+    - chmod -R 0755 build/toyota_dealer/dist
+    - aws s3 rm s3://oneportaltoyotadealer.$STAGE.telematicsct.com --recursive
+    - aws s3 rm s3://oneportaltoyotadealer.$STAGE.telematicsct.ca --recursive
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.$STAGE.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.$STAGE.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $DEV_DISTRIBUTION_ID1 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $DEV_DISTRIBUTION_ID2 --paths "/*"
+
+.build_toyota_qa: &qatbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-toyota-dealers:$STAGE
+    - chmod -R 0755 build/toyota_dealer/dist
+    - chmod -R 0755 build/toyota_dealer/dist
+    - aws s3 rm s3://oneportaltoyotadealer.$STAGE.telematicsct.com --recursive
+    - aws s3 rm s3://oneportaltoyotadealer.$STAGE.telematicsct.ca --recursive
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.$STAGE.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.$STAGE.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $QA_DISTRIBUTION_ID1 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $QA_DISTRIBUTION_ID2 --paths "/*"
+
+.build_toyota_stg: &stgtbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-toyota-dealers:$STAGE
+    - chmod -R 0755 build/toyota_dealer/dist
+    - aws s3 rm s3://oneportaltoyotadealer.$STAGE.telematicsct.com --recursive
+    - aws s3 rm s3://oneportaltoyotadealer.$STAGE.telematicsct.ca --recursive
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.$STAGE.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.$STAGE.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $STG_DISTRIBUTION_ID1 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $STG_DISTRIBUTION_ID2 --paths "/*"
+
+.build_toyota_prod: &prodtbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_PROD_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-toyota-dealers:$STAGE
+    - chmod -R 0755 build/toyota_dealer/dist
+    - aws s3 rm s3://oneportaltoyotadealer.telematicsct.com --recursive
+    - aws s3 rm s3://oneportaltoyotadealer.telematicsct.ca --recursive
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/toyota_dealer/dist s3://oneportaltoyotadealer.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $PROD_DISTRIBUTION_ID1 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $PROD_DISTRIBUTION_ID2 --paths "/*"
+
+# -lexus builds
+.build_lexus_dev: &devlbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-lexus-dealers:en
+    - chmod -R 0755 build/lexus_dealer/dist
+    - aws s3 rm s3://oneportallexusdealer.$STAGE.telematicsct.com --recursive
+    - aws s3 rm s3://oneportallexusdealer.$STAGE.telematicsct.ca --recursive
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.$STAGE.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.$STAGE.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $DEV_DISTRIBUTION_ID3 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $DEV_DISTRIBUTION_ID4 --paths "/*"
+
+.build_lexus_qa: &qalbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-lexus-dealers:$STAGE
+    - chmod -R 0755 build/lexus_dealer/dist
+    - aws s3 rm s3://oneportallexusdealer.$STAGE.telematicsct.com --recursive
+    - aws s3 rm s3://oneportallexusdealer.$STAGE.telematicsct.ca --recursive
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.$STAGE.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.$STAGE.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $QA_DISTRIBUTION_ID3 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $QA_DISTRIBUTION_ID4 --paths "/*"
+
+.build_lexus_stg: &stglbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-lexus-dealers:$STAGE
+    - chmod -R 0755 build/lexus_dealer/dist
+    - aws s3 rm s3://oneportallexusdealer.$STAGE.telematicsct.com --recursive
+    - aws s3 rm s3://oneportallexusdealer.$STAGE.telematicsct.ca --recursive
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.$STAGE.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.$STAGE.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $STG_DISTRIBUTION_ID3 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $STG_DISTRIBUTION_ID4 --paths "/*"
+
+.build_lexus_prod: &prodlbuild
+  image: node:14-bullseye
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - node --version
+    - apt-get update -y && apt-get upgrade -y
+    - apt-get install -y software-properties-common jq python3 python3-pip python-is-python3 build-essential
+    - ln -sf /usr/bin/python3 /usr/bin/python   
+    - python3 -m pip install --upgrade pip
+    - python3 -m pip install awscli --upgrade
+    - export PYTHON=$(which python3)  
+    - aws --version
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_PROD_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install -g yarn --force
+    - yarn install --no-lockfile
+    - npm run build-lexus-dealers:$STAGE
+    - chmod -R 0755 build/lexus_dealer/dist
+    - aws s3 rm s3://oneportallexusdealer.telematicsct.com --recursive
+    - aws s3 rm s3://oneportallexusdealer.telematicsct.ca --recursive
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.telematicsct.com --recursive --cache-control 'no-store'
+    - aws s3 cp build/lexus_dealer/dist s3://oneportallexusdealer.telematicsct.ca --recursive --cache-control 'no-store'
+    - aws cloudfront create-invalidation --distribution-id $PROD_DISTRIBUTION_ID3 --paths "/*"
+    - aws cloudfront create-invalidation --distribution-id $PROD_DISTRIBUTION_ID4 --paths "/*"
+
+# --TOYOTA-- #
+# toyota_build_dev:
+#   # <<: *devtbuild
+#   stage: build-toyota-dealers-dev
+  
+#   variables:
+#     <<: *dev_variables
+#   dependencies: [ds-analyzer,trivy,secret-analyzer,sast-analyzer]
+#   needs:
+#     - job: ds-analyzer
+#     - job: trivy
+#     - job: secret-analyzer
+#     - job: sast-analyzer
+#       artifacts: true
+#   rules:
+#     - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+#   allow_failure: true
+
+toyota_build_qa:
+  <<: *qatbuild
+  stage: build-toyota-dealers-qa
+  variables:
+    <<: *qa_variables
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+  when: manual
+  needs:
+    # - job: toyota_build_dev
+    #   artifacts: true
+    - job: ds-analyzer
+    - job: trivy
+    - job: secret-analyzer
+    - job: sast-analyzer
+      artifacts: true
+
+approve:stage:toyota:
+  stage: toyota-dealers-approve-stg  #approve-stage
+  needs: [toyota_build_qa]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: stage
+    action: start
+  when: manual
+  allow_failure: false
+
+toyota_build_stg:
+  <<: *stgtbuild
+  stage: build-toyota-dealers-stg
+  variables:
+    <<: *stg_variables
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+    - if: '$DEPLOY == "PROD"'
+  when: manual
+  needs:
+    - job: toyota_build_qa
+      artifacts: true
+    - job: approve:stage:toyota
+
+approve:prod:toyota:
+  stage: toyota-dealers-approve-prod
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+      needs:
+        - job: toyota_build_stg
+          artifacts: true
+    - if: '$DEPLOY == "PROD"'
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  when: manual
+  allow_failure: false
+
+toyota_build:
+  <<: *prodtbuild
+  stage: build-toyota-dealers-prod
+  variables:
+    <<: *prod_variables
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+      needs:
+        - job: toyota_build_stg
+          artifacts: true
+        - job: approve:prod:toyota
+    - if: '$DEPLOY == "PROD"'
+      needs:
+        - job: approve:prod:toyota
+  when: manual
+  
+
+# --LEXUS-- #
+# lexus_build_dev:
+#   <<: *devlbuild
+#   stage: build-lexus-dealers-dev
+#   variables:
+#     <<: *dev_variables
+#   rules:
+#     - if: '$CI_COMMIT_BRANCH == "default" || $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+#   when: always
+#   dependencies: [ds-analyzer,trivy,secret-analyzer,sast-analyzer]
+#   needs:
+#     - job: ds-analyzer
+#     - job: trivy
+#     - job: secret-analyzer
+#     - job: sast-analyzer
+#       artifacts: true
+#   allow_failure: true
+
+lexus_build_qa:
+  <<: *qalbuild
+  stage: build-lexus-dealers-qa
+  variables:
+    <<: *qa_variables
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+  when: manual
+  needs:
+    # - job: lexus_build_dev
+    #   artifacts: true
+    - job: ds-analyzer
+    - job: trivy
+    - job: secret-analyzer
+    - job: sast-analyzer
+      artifacts: true
+
+approve:stage:lexus:
+  stage: lexus-dealers-approve-stg
+  needs: [lexus_build_qa]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: stage
+    action: start
+  when: manual
+  allow_failure: false
+
+lexus_build_stg:
+  <<: *stglbuild
+  stage: build-lexus-dealers-stg
+  variables:
+    <<: *stg_variables
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+  when: manual
+  needs:
+    - job: lexus_build_qa
+      artifacts: true
+    - job: approve:stage:lexus
+
+approve:prod:lexus:
+  stage: lexus-dealers-approve-prod
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+      needs:
+        - job: lexus_build_stg
+          artifacts: true
+    - if: '$DEPLOY == "PROD"'
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  when: manual
+  allow_failure: false
+
+lexus_build:
+  <<: *prodlbuild
+  stage: build-lexus-dealers-prod
+  variables:
+    <<: *prod_variables
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG'
+      needs:
+        - job: lexus_build_stg
+          artifacts: true
+        - job: approve:prod:lexus
+    - if: '$DEPLOY == "PROD"'
+      needs:
+        - job: approve:prod:lexus
+  when: manual

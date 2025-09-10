@@ -1,0 +1,409 @@
+---
+
+default:
+  tags:
+    - ${RUNNER_TAG}
+  retry:
+    max: 2
+    when: runner_system_failure
+
+variables:
+  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
+  MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
+  MAVEN_REPO_KEY: libs-snapshot-local
+  DEV_REGION: "us-east-1"
+  QA_REGION: "us-east-2"
+  STG_REGION: "us-east-1"
+  PROD_REGION: "us-east-1"
+  ECR_REGION: "us-east-1"
+  SECRET_REGION: "us-east-1"
+  GIT_DEPTH: 0
+  CACHE_PATH: target
+  RUNNER_TAG: 17cyk8sjfrog
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  AWS_REGION: ${DEV_REGION}
+  CLUSTER: ${DEV_CLUSTER_NAME}
+  SERVICE: ${DEV_SERVICE_NAME}
+  IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.${ECR_REGION}.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  AWS_REGION: ${QA_REGION}
+  CLUSTER: ${QA_CLUSTER_NAME}
+  SERVICE: ${QA_SERVICE_NAME}
+  IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.${ECR_REGION}.amazonaws.com/${AWS_ECR_REPO_NAME}"
+
+.stg_variables: &stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  AWS_REGION: ${STG_REGION}
+  CLUSTER: ${STG_CLUSTER_NAME}
+  SERVICE: ${STG_SERVICE_NAME}
+  IMAGE: "${PREPROD_ACCOUNT_ID}.dkr.ecr.${ECR_REGION}.amazonaws.com/${AWS_ECR_REPO_NAME}"
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  AWS_REGION: ${PROD_REGION}
+  CLUSTER: ${PROD_CLUSTER_NAME}
+  SERVICE: ${PROD_SERVICE_NAME}
+  IMAGE: "${PROD_ACCOUNT_ID}.dkr.ecr.${ECR_REGION}.amazonaws.com/${AWS_ECR_REPO_NAME}"
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+
+cache:
+  paths:
+    - .m2/repository
+    - $CACHE_PATH/
+
+include:
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
+secret_detection:
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: "true"
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+    when: always
+
+stages:
+  - test
+  - code-build
+  - verification
+  - image-build
+  - push-prod
+  - deploy
+  - approve-stg
+  - approve-stg-eu
+  - approve-stg-au
+  - approve-stg-tkm
+  - deploy-stg
+  - deploy-stg-eu
+  - deploy-stg-au
+  - deploy-stg-tkm
+  - deploy-stgif-tkm
+  - approve-prod
+  - approve-prod-au
+  - approve-prod-eu
+  - approve-prod-tkm
+  - push-image
+  - deploy-prod
+  - deploy-prod-au
+  - deploy-prod-eu
+  - deploy-prod-tkm
+
+
+.ctp_script: &ctp |
+    #!/usr/bin/env bash
+    echo ""
+    echo "             CCCCCCCCCCC       TTTTTTTTTTTTTTTTTTTTT     PPPPPPPPPPPPPPPP"
+    echo "          CCCCCCCCCCCCCCCC     TTTTTTTTTTTTTTTTTTTTT      PPPPPPPPPPPPPPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP        PPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP       PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP"
+    echo "          CCCCCCCCCCCCCCCCC            TTTTT              PPPPP"
+    echo "             CCCCCCCCCCC               TTTTT              PPPPP"
+    echo ""
+    echo "     You are using CTP's Centralized DevOps Pipeline for any pipeline related "
+    echo "     issues please understand the error before reaching out to ConnectedSamurais@toyota.com"
+    echo "     --------------------------------------------------------------------------------------"
+    echo ""
+
+
+.auth_script: &auth |
+    #!/usr/bin/env bash
+    echo "=====   17CY AWS PRE-PROD Login   ====="
+    echo "=====   Authenticating.........   ====="
+    # aws sts get-caller-identity
+    auth=$(aws secretsmanager get-secret-value --secret-id $CTP_PIPELINE_SECRET --region $SECRET_REGION --query SecretString --output text  | tr -d '",{,},:')
+    export AWS_ACCESS_KEY_ID=$(echo $auth | awk '{print $1}')
+    export AWS_SECRET_ACCESS_KEY=$(echo $auth | awk '{print $2}')
+    export AWS_DEFAULT_REGION=$AWS_REGION
+    aws sts get-caller-identity
+    echo "=====      Login Successful       ====="
+
+.auth_script_prod: &authprod |
+    #!/usr/bin/env bash
+    echo "=====   17CY AWS PROD Login   ====="
+    echo "=====   Authenticating.....   ====="
+    session_name="${CI_PROJECT_NAME}-${CI_BUILD_ID}-`date +%Y%m%d`"
+    sts=$(aws sts assume-role --role-arn $SERVICE_ROLE --role-session-name "$session_name" --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+    export AWS_ACCESS_KEY_ID=$(echo $sts | awk '{print $1}')
+    export AWS_SECRET_ACCESS_KEY=$(echo $sts | awk '{print $2}')
+    export AWS_SESSION_TOKEN=$(echo $sts | awk '{print $3}')
+    aws sts get-caller-identity
+    echo "=====     Login Successful    ====="
+
+.lw_script: &lwscan |
+    #!/usr/bin/env bash
+    echo "=====   Lacework Container Scan   ====="
+    echo "=====        InProgress.....      ====="
+    wget https://github.com/lacework/lacework-vulnerability-scanner/releases/download/v0.1.2/lw-scanner-linux-amd64 -O lw-scanner
+    chmod 755 ./lw-scanner
+    echo "/lw-scanner evaluate $AWS_ECR_REPO_NAME ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot -i $CI_PROJECT_ID -p $CI_PROJECT_NAME -d ."
+    echo "=====        InProgress.....      ====="
+    ./lw-scanner evaluate $IMAGE ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot -i $CI_PROJECT_ID -p $CI_PROJECT_NAME -d .
+    # ./lw-scanner evaluate $IMAGE ${CI_COMMIT_SHORT_SHA}-snapshot -i $CI_PROJECT_ID -p $CI_PROJECT_NAME -d .
+    echo "=====       Scan Successful       ====="
+
+.cbuild_script: &cbuild
+  before_script:
+    - *ctp
+    - java -version
+  script:
+    - mvn $MAVEN_CLI_OPTS clean
+    - mvn $MAVEN_CLI_OPTS package
+  after_script:
+    - ls $CACHE_PATH
+
+.scan_script: &cscan
+  script:
+    - *ctp
+    - mvn $MAVEN_CLI_OPTS verify sonar:sonar -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.login=$SONAR_TOKEN -Dsonar.qualitygate.wait=true
+
+.jfrog_script: &jfrog
+  before_script:
+    - *ctp
+    # Install JFrog CLI
+    -  curl -fL https://getcli.jfrog.io | sh
+    # Configure Artifactory instance with JFrog CLI
+    - ./jfrog config add --artifactory-url=$ARTIFACTORY_URL --user=$ARTIFACTORY_USER --password=$ARTIFACTORY_PASS --enc-password=false
+    - ./jfrog config show
+    # Set the M2_HOME environment variable
+    - export M2_HOME=/usr/share/maven
+    # Replace the repository name in the configuration.yml to the correct one.
+    - sed -i 's,MAVEN_REPO_KEY,'"$MAVEN_REPO_KEY"',g' configuration.yml
+  script:
+    # Run the MVN command
+    - ./jfrog rt mvnc
+    # - ./jfrog rt mvn "clean install" configuration.yml --build-name=$CI_PROJECT_NAME --build-number=$CI_JOB_ID
+    - ./jfrog rt mvn clean package --build-name=$CI_PROJECT_NAME --build-number=$CI_JOB_ID
+    # Collect the environment variables
+    - ./jfrog rt bce $CI_PROJECT_NAME $CI_JOB_ID
+    # Pass the build information to Artifactory
+    - ./jfrog rt bp $CI_PROJECT_NAME $CI_JOB_ID
+    # Run XRAY scan
+    # - ./jfrog rt bs $CI_PROJECT_NAME $CI_JOB_ID
+  # only:
+  #   - master
+  after_script:
+    - ls $CACHE_PATH
+
+.ibuild_script: &ibuild
+  before_script:
+    - *ctp
+    - *auth
+  script:
+    - echo $CI_COMMIT_TAG
+    # - $(aws ecr get-login-password --region us-east-1)
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker build -t $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot .
+    # - docker build -t $IMAGE:${CI_COMMIT_SHORT_SHA}-snapshot .
+    - *lwscan
+    - docker push $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    - docker image rm $IMAGE:${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot
+    # - docker image rm $IMAGE:${CI_COMMIT_SHORT_SHA}-snapshot
+
+.deploy_script: &ideploy
+  before_script:
+    - *ctp
+    - *auth
+    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/ctp1/ctp_platform.git
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+
+.push_script: &ipushProd
+  before_script:
+    - *ctp
+    - *auth
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-snapshot)
+  script:
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker pull $IMAGE:$RELEASE_VERSION
+    - docker tag $IMAGE:$RELEASE_VERSION $AWS_ECR_REPO_NAME
+    - REMOVE_SNAPSHOT=$(echo ${RELEASE_VERSION%-*})
+    - CUSTOM_IMAGE_TAG=$(echo ${REMOVE_SNAPSHOT}-release)
+    - docker tag $AWS_ECR_REPO_NAME ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    - docker image ls
+    - *authprod
+    - aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com
+    - docker push ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+    - docker image rm $IMAGE:$RELEASE_VERSION
+    - docker image rm ${PROD_ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com/$AWS_ECR_REPO_NAME:$CUSTOM_IMAGE_TAG
+
+
+test:
+  <<: *cbuild
+  stage: test
+  script:
+    - mvn $MAVEN_CLI_OPTS clean
+    - mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent test
+  only:
+    - merge_requests
+    - develop
+
+build:code:
+  <<: *cbuild
+  stage: code-build
+  artifacts:
+    paths:
+      - $CACHE_PATH
+    expire_in: 30 days
+  only:
+    variables:
+      - $JOB == "build"
+
+scan:jfrog:
+  <<: *jfrog
+  stage: code-build
+  # artifacts:
+  #   paths:
+  #     - target
+  #   expire_in: 30 days
+  only:
+    variables:
+      - $JOB == "jfrog"
+      
+scan:sonar:
+  <<: *cscan
+  stage: verification
+  only:
+    variables:
+      - $JOB == "build"
+
+build:image:
+  <<: *ibuild
+  stage: image-build
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $JOB == "build"
+
+deploy:dev:
+  <<: *ideploy
+  stage: deploy
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cydev"
+
+deploy:qa:
+  <<: *ideploy
+  stage: deploy
+  variables:
+    <<: *qa_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cyqa"
+
+deploy:stg:
+  <<: *ideploy
+  stage: deploy
+  variables:
+    <<: *stg_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cystg"
+  when: manual
+
+push:prod:
+  <<: *ipushProd
+  stage: push-prod
+  variables:
+    <<: *dev_variables
+  only:
+    variables:
+      - $PUSH_TO == "17cyprod"
+#################################################################
+#############             PROD APPROVAL             ##############
+#################################################################
+approve:prod:
+  stage: approve-prod
+  needs: [deploy:stg:east1,deploy:stg:west2]
+  only:
+    variables:
+      - $DEPLOY_TO == "17cy"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:prod:au:
+  stage: approve-prod-au
+  needs: [deploy:stg:au]
+  only:
+    variables:
+      - $DEPLOY_TO == "au-prod"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:prod:eu:
+  stage: approve-prod-eu
+  needs: [deploy:stg:eu]
+  only:
+    variables:
+      - $DEPLOY_TO == "eu-prd"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+
+approve:prod:tkm:
+  stage: approve-prod-tkm
+  needs: [deploy:stg:tkm]
+  only:
+    variables:
+      - $DEPLOY_TO == "tkm-prod"
+  script:
+    - echo "Approval required to deploy to Production environment"
+  environment:
+    name: prod
+    action: start
+  allow_failure: false
+  # when: manual
+#################################################################
+#############             PROD DEPLOY              ##############
+#################################################################
+
+deploy:prod:
+  <<: *ideploy
+  stage: deploy-prod
+  needs: [push:prod, approve:prod]
+  script:
+    - RELEASE_VERSION=$(echo ${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}-release)
+    - echo $RELEASE_VERSION
+    - chmod 755 ctp_platform/scripts/ecs-deploy
+    - ctp_platform/scripts/ecs-deploy -a $SERVICE_ROLE -r $AWS_REGION -c $CLUSTER -n $SERVICE -i $IMAGE:$RELEASE_VERSION
+  variables:
+    <<: *prod_variables
+  only:
+    variables:
+      - $DEPLOY_TO == "17cyprod"

@@ -1,0 +1,1360 @@
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+variables:
+  DEPLOY_GROUP:
+    value: "choose deploy group"
+    options:
+      - "choose deploy group"
+      - "b2c-gac"
+      - "s2s"
+      - "s2s-au"
+      - "b2c-video"
+    description: "Choose the deploy group."
+
+  JOB:
+    value: "choose environment"
+    options:
+      - "choose environment"  
+      - "build"
+    description: "Job type: typically 'build'"
+
+  DEPLOY_TO_B2C_GAC:
+    value: "choose environment"
+    options:
+      - "choose environment"   
+      - "17cydev"
+      - "17cyqa"
+      - "17cystg"
+      - "17cystgeast2"
+      - "17cystgwest2"
+      - "stgau"
+      - "17cyprod"
+      - "prodau"
+      - "17cyprodwest2"
+      - "dkmopstgwest2"
+      - "dkmopprodeast1"
+    description: "Choose environment for b2c-gac deployments."
+
+  DEPLOY_TO_S2S:
+    value: "choose environment"
+    options:
+      - "choose environment"  
+      - "dev"
+      - "cyqa"
+      - "mtlsdev"
+      - "mtlsqa"
+      - "mtlsqaau"
+      - "auqa"
+      - "austg"
+      - "prdau"
+      - "mtlsstgau"
+      - "mtlsprdau"
+      - "21mmtlsdev"
+      - "21mmtlsqa"
+      - "21mmtlsqawest"
+      - "mtlsrtdev"
+      - "mtlscfaiqa"
+      - "mtlscfaistg"
+      - "cfaistguse1"
+      - "rentaleast"
+      - "rentalwest"
+      - "rentalprd"  
+      - "cfaiprduse1"
+      - "cfaiprdusw2"
+      - "stg"
+      - "pnxstgeast"
+      - "pnxstgwest" 
+      - "pnxstg"
+      - "pnxstg2"
+      - "pnxprod"
+      - "pnxmprod"
+      - "pnxdev"
+      - "pnxqa"
+      - "eustg"
+      - "mtlstgeast"
+      - "mtlstge1"
+      - "mtlstge" 
+      - "mtlstgw"
+      - "mtlstgwest"
+      - "21mmtlstgeast1"
+      - "21mmtlstgwest2" 
+      - "21mmtlstg2" 
+      - "cfaiprduse1"
+      - "cfaiprdusw2"
+      - "stg"
+      - "pnxstg"
+      - "pnxstg2"
+      - "pnxprod"
+      - "pnxdev"
+      - "pnxqa"
+      - "eustg"
+      - "mtlstg"
+      - "21mmtlstg"
+      - "dev-tkm"
+      - "stgif-tkm"
+      - "prod-tkm"
+      - "prod"
+      - "mtlsprod"
+      - "mtlsprd" 
+      - "21mmtlprd" 
+      - "21mmtlprod"
+      - "rtintstgusw2"
+      - "rtintstguse1"
+      - "rtintprduse1"
+      - "rtintprdusw2"
+      - "evdev"
+      - "evqa"
+      - "evstg"
+      - "evprod"
+    description: "Choose environment for s2s deployments."
+  DEPLOY_TO_S2S_AU:
+    value: "choose environment"
+    options:
+      - "choose environment"  
+      - "pnxqaau"
+      - "pnxstgau"
+      - "prodpnxau"
+      - "prodpnxmtlsau"
+      - "mmqaau"
+      - "mmstgau"
+      - "stgmmau"
+      - "prodmmau"
+      - "prodmmmtlsau"
+      - "qaaumm"
+      - "stmaumm"
+      - "prodaumm"
+    description: "Choose environment for s2s deployments."
+
+  DEPLOY_TO_B2C_VIDEO:
+    value: "choose environment"
+    options:
+      - "choose environment"  
+      - "video-qa"
+      - "video-stg"
+    description: "Choose environment for b2c-video deployments."
+
+#### common #####
+  DEV_REGION: 'us-east-1' #Deployment AWS region for your development environment
+  QA_REGION: 'us-east-2' #Deployment AWS region for your development environment
+  STG_REGION: 'us-east-1' #Deployment AWS region for your development environment
+  STG_WEST_2_REGION: 'us-west-2' #Deployment AWS region for your development environment
+  PROD_REGION: 'us-east-1' #Deployment AWS region for your production environment
+  PROD_WEST_2_REGION: 'us-west-2' #Deployment AWS region for your production environment
+##### common-au ####
+  QAAU_REGION: us-west-2
+  STGAU_REGION: us-west-2
+  PRODAU_REGION: us-east-1
+### s2s-au ###
+  PNX_ACCOUNT_ID: 637423214105
+  AU_MM_ACCOUNT_ID: 201550068765
+  QAAU_REGION: us-west-2
+  STGAU_REGION: us-west-2
+  PRODAU_REGION: us-east-1
+  PRODMMAU_REGION: us-east-1
+  QAAU_PNX_REGION: us-east-1
+  STGAU_PNX_REGION: us-east-1
+  QAAU_MM_REGION: us-east-1
+  STGAU_MM_REGION: us-east-1
+
+### S2S-21MM ##
+  DEV_21MM_REGION: us-west-2 #Deployment AWS region for your 21MM dev environment
+  QA_21MM_EAST_REGION: us-east-1 #Deployment AWS region for your 21MM qa environment
+  QA_21MM_WEST_REGION: us-west-2 #Deployment AWS region for your 21mm qa environment
+  STG_21MM_EAST_1_REGION: us-east-1 #deployment AWS region for your 21mm stg,stg-if,preprod environment
+  STG_21MM_EAST_2_REGION: us-east-2 #deployment AWS region for your 21mm stg,stg-if,preprod environment
+  STG_21MM_WEST_1_REGION: us-west-1 #deployment AWS region for your 21mm stg,stg-if,preprod environment
+  STG_21MM_WEST_2_REGION: us-west-2 #deployment AWS region for your 21mm stg,stg-if,preprod environment
+  PROD_21MM_EAST_1_REGION: us-east-1 #deployment AWS region for your 21mm prod environment
+  PROD_21MM_EAST_2_REGION: us-east-2 #deployment AWS region for your 21mm prod environment
+  PROD_21MM_WEST_1_REGION: us-west-1 #deployment AWS region for your 21mm prod environment
+  PROD_21MM_WEST_2_REGION: us-west-2 #deployment AWS region for your 21mm prod environment
+### EU ###
+  EU_DEV_REGION: 'eu-central-1'
+  QA_EU_REGION: 'eu-central-1'
+  STG_EU_REGION: 'eu-central-1'
+  PRD_EU_REGION: 'eu-central-1'
+### MISLENIUS ###
+  DEV_EV_REGION: us-west-2 #Deployment AWS region for your development environment
+  EU_STG_REGION: eu-central-1 #deploment AWS region for your eu stg environment
+  TEST_REGION: 'us-east-1'
+  IN_STGIF_REGION: 'ap-south-1'
+  STG_IN_AP_SOUTH_1_REGION: ap-south-1 #IN AWS Primary Region
+
+  PNX_ACCOUNT_ID: ""
+  CHOFER_IMAGE: "node:18.19-buster-slim" #"node:22.16.0-alpine3.22" 
+  SERVERLESS: serverless@2.72.2 #serverless@2.11.1
+  SERVERLESS_PACKAGE_DIR: ".serverless"
+  ARTIFACT_NAME: "my-lambda-artifact.zip"
+
+  QA_VIDEO_REGION: 'us-east-1'
+  STG_VIDEO_REGION: 'us-east-1'
+  VIDEO_PREPROD_ACCOUNT_ID: '637423214105'
+###################  s2s ####################
+.dev_variables: &dev_variables
+  STAGE: devqa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.cyqa_variables: &cyqa_variables
+  STAGE: cyqa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}  
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsdev_variables: &mtlsdev_variables
+  STAGE: mtlsdevqa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsqa_variables: &mtlsqa_variables
+  STAGE: mtlsqa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsqaau_variables: &mtlsqaau_variables
+  STAGE: mtlsqaau
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.auqa_variables: &auqa_variables
+  STAGE: auqa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.austg_variables: &austg_variables
+  STAGE: austg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsstgau_variables: &mtlsstgau_variables
+  STAGE: mtlsstgau
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsprdau_variables: &mtlsprdau_variables
+  STAGE: mtlsprdau
+  AWS_ACCOUNT_ID: ${PRDAU_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDAU_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDAU_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  AWS_OIDC_ROLE: ${PRDAU_ACCOUNT_ID_OIDC_ROLE}
+
+.prdau_variables: &prdau_variables
+  STAGE: prdau
+  AWS_ACCOUNT_ID: ${PRDAU_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDAU_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDAU_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  AWS_OIDC_ROLE: ${PRDAU_ACCOUNT_ID_OIDC_ROLE}
+
+.mtls_21mm_dev_variables: &mtls_21mm_dev_variables
+  STAGE: 21d
+  AWS_ACCOUNT_ID: ${21MM_DEV_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_DEV_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_DEV_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${DEV_21MM_REGION}
+  AWS_OIDC_ROLE: ${21MM_DEV_ACCOUNT_ID_OIDC_ROLE}
+
+.mtls_21mm_qa_east_variables: &mtls_21mm_qa_east_variables
+  STAGE: 21q
+  AWS_ACCOUNT_ID: ${21MM_QA_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_QA_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_QA_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_21MM_EAST_REGION}
+  AWS_OIDC_ROLE: ${21MM_QA_ACCOUNT_ID_OIDC_ROLE}
+
+.mtls_21mm_qa_west_variables: &mtls_21mm_qa_west_variables
+  STAGE: 21q
+  AWS_ACCOUNT_ID: ${21MM_QA_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_QA_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_QA_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_21MM_WEST_REGION}
+  AWS_OIDC_ROLE: ${21MM_QA_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_variables: &stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.pnx_stg_variables: &pnx_stg_variables
+  STAGE: pnxstg
+  AWS_ACCOUNT_ID: ${PNX_PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PNX_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PNX_PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.pnx_dev_variables: &pnx_dev_variables
+  STAGE: pnxdev
+  AWS_ACCOUNT_ID: ${PNX_PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PNX_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PNX_PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.pnx_qa_variables: &pnx_qa_variables
+  STAGE: pnxqa
+  AWS_ACCOUNT_ID: ${PNX_PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PNX_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PNX_PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.pnx_prod_variables: &pnx_prod_variables
+  STAGE: pnxprod
+  AWS_ACCOUNT_ID: ${PNX_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PNX_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  AWS_OIDC_ROLE: ${PNX_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.pnx_prod_mtls_variables: &pnx_prod_mtls_variables
+  STAGE: pnxmtls
+  AWS_ACCOUNT_ID: ${PNX_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PNX_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  AWS_OIDC_ROLE: ${PNX_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.pnx_prd_mtls_variables: &pnx_prd_mtls_variables
+  STAGE: pnxmprd
+  AWS_ACCOUNT_ID: ${PNX_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PNX_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}  
+  AWS_OIDC_ROLE: ${PNX_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.eu_stg_variables: &eu_stg_variables
+  STAGE: eustg
+  AWS_ACCOUNT_ID: ${AWS_EU_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_EU_STG_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_EU_STG_SECRET_ACCESS_KEY}
+  AWS_REGION: ${EU_STG_REGION}
+  AWS_OIDC_ROLE: ${AWS_EU_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlstg_variables: &mtlstg_variables
+  STAGE: mtlstg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlstge1_variables: &mtlstge1_variables
+  STAGE: mtlse1
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlstge_variables: &mtlstge_variables
+  STAGE: mtlse
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+  
+.mtlstgw_variables: &mtlstgw_variables
+  STAGE: mtlsw
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_WEST_2_REGION} 
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE} 
+
+.21mm_stg_east_1_variables: &mtls_21mm_stg_east_1_variables
+  STAGE: 21s
+  AWS_ACCOUNT_ID: ${21MM_STG_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_STG_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_STG_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_21MM_EAST_1_REGION}
+  AWS_OIDC_ROLE: ${21MM_STG_ACCOUNT_ID_OIDC_ROLE}
+
+.mtls_21mm_stg_east_2_variables: &mtls_21mm_stg_east_2_variables
+  STAGE: 21s
+  AWS_ACCOUNT_ID: ${21MM_STG_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_STG_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_STG_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_21MM_EAST_2_REGION}
+  AWS_OIDC_ROLE: ${21MM_STG_ACCOUNT_ID_OIDC_ROLE}
+
+.mtls_21mm_stg_west_1_variables: &mtls_21mm_stg_west_1_variables
+  STAGE: 21s
+  AWS_ACCOUNT_ID: ${21MM_STG_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_STG_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_STG_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_21MM_WEST_1_REGION}
+  AWS_OIDC_ROLE: ${21MM_STG_ACCOUNT_ID_OIDC_ROLE}
+
+.mtls_21mm_stg_west_2_variables: &mtls_21mm_stg_west_2_variables
+  STAGE: 21s
+  AWS_ACCOUNT_ID: ${21MM_STG_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_STG_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_STG_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_21MM_WEST_2_REGION}
+  AWS_OIDC_ROLE: ${21MM_STG_ACCOUNT_ID_OIDC_ROLE}
+
+.dev-tkm_variables: &dev-tkm-variables
+  STAGE: dev-tkm
+  AWS_ACCOUNT_ID: ${IN_DEV_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_DEV_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_DEV_SECRET_ACCESS_KEY}
+  AWS_REGION: ap-south-1
+  AWS_OIDC_ROLE: ${IN_DEV_ACCOUNT_ID_OIDC_ROLE}
+
+.stgif-tkm-variables: &stgif-tkm-variables
+  STAGE: stgif-tkm
+  AWS_ACCOUNT_ID: ${IN_STGIF_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_STGIF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_SECRET_STGIF_ACCESS_KEY}
+  AWS_REGION: ap-south-1
+  AWS_OIDC_ROLE: ${IN_STGIF_ACCOUNT_ID_OIDC_ROLE}
+
+.prod-tkm-variables: &prod-tkm-variables
+  STAGE: prod-tkm
+  AWS_ACCOUNT_ID: ${IN_PRD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_IN_PRD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_IN_SECRET_PRD_ACCESS_KEY}
+  AWS_REGION: ap-south-1
+  AWS_OIDC_ROLE: ${IN_PRD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsprod_variables: &mtlsprod_variables
+  STAGE: mtlsprod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsprd_variables: &mtlsprd_variables
+  STAGE: mtlsprd
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}  
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.mtlsrtdev_variables: &mtlsrtdev_variables
+  STAGE: mtlsrtdev
+  AWS_ACCOUNT_ID: ${CFAI_Access_Key_Dev}
+  ACCESS_KEY: ${CFAI_Access_Key_Dev}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Dev}
+  AWS_REGION: us-west-2
+  AWS_OIDC_ROLE: ${CFAI_Access_Key_Dev_OIDC_ROLE}
+
+.mtlscfaiqa_variables: &mtlscfaiqa_variables
+  STAGE: mtlscfaiqa
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_QA}
+  ACCESS_KEY: ${CFAI_Access_Key_QA}
+  SECRET_ACCESS: ${CFAI_Secret_Key_QA}
+  AWS_REGION: us-west-2
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_QA_OIDC_ROLE}
+
+.mtlscfaistg_variables: &mtlscfaistg_variables
+  STAGE: mtlscfaistg
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_Stg}
+  ACCESS_KEY: ${CFAI_Access_Key_Stg}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Stg}
+  AWS_REGION: us-west-2
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_Stg_OIDC_ROLE}
+
+.rentalstg_variables: &rentalstg_variables
+  STAGE: rental
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_Stg}
+  ACCESS_KEY: ${CFAI_Access_Key_Stg}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Stg}
+  AWS_REGION: us-west-2  
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_Stg_OIDC_ROLE}
+
+.cfaistguse1_variables: &cfaistguse1_variables
+  STAGE: cfaistguse1
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_Stg}
+  ACCESS_KEY: ${CFAI_Access_Key_Stg}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Stg}
+  AWS_REGION: us-east-1
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_Stg_OIDC_ROLE}
+
+.cfaistgus1_variables: &cfaistgus1_variables
+  STAGE: rental
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_Stg}
+  ACCESS_KEY: ${CFAI_Access_Key_Stg}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Stg}
+  AWS_REGION: us-east-1  
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_Stg_OIDC_ROLE}
+
+.cfaiprduse1_variables: &cfaiprduse1_variables
+  STAGE: cfaiprduse1
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_prd}
+  ACCESS_KEY: ${CFAI_Access_Key_prd}
+  SECRET_ACCESS: ${CFAI_Secret_Key_prd}
+  AWS_REGION: us-east-1
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_prd_OIDC_ROLE}
+
+.rental_prod_variables: &rental_prod_variables
+  STAGE: rentalprd
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_prd}
+  ACCESS_KEY: ${CFAI_Access_Key_prd}
+  SECRET_ACCESS: ${CFAI_Secret_Key_prd}
+  AWS_REGION: us-east-1  
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_prd_OIDC_ROLE}
+
+.cfaiprdusw2_variables: &cfaiprdusw2_variables
+  STAGE: cfaiprdusw2
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_prd}
+  ACCESS_KEY: ${CFAI_Access_Key_prd}
+  SECRET_ACCESS: ${CFAI_Secret_Key_prd}
+  AWS_REGION: us-west-1
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_prd_OIDC_ROLE}
+
+.21mm_prod_east_1_variables: &mtls_21mm_prod_east_1_variables
+  STAGE: 21p
+  AWS_ACCOUNT_ID: ${21MM_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_PROD_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_PROD_HXF_SECRET_ACCESS_KEY_ID}
+  AWS_REGION: ${PROD_21MM_EAST_1_REGION}
+  AWS_OIDC_ROLE: ${21MM_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.21mm_prd_east_1_variables: &mtls_21mm_prd_east_1_variables
+  STAGE: p21
+  AWS_ACCOUNT_ID: ${21MM_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_PROD_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_PROD_HXF_SECRET_ACCESS_KEY_ID}
+  AWS_REGION: ${PROD_21MM_EAST_1_REGION}  
+  AWS_OIDC_ROLE: ${21MM_PROD_ACCOUNT_ID_OIDC_ROLE}
+ 
+.21mm_prod_east_2_variables: &mtls_21mm_prod_east_2_variables
+  STAGE: 21p
+  AWS_ACCOUNT_ID: ${21MM_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_PROD_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_PROD_HXF_SECRET_ACCESS_KEY_ID}
+  AWS_REGION: ${PROD_21MM_EAST_2_REGION}
+  AWS_OIDC_ROLE: ${21MM_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.21mm_prod_west_1_variables: &mtls_21mm_prod_west_1_variables
+  STAGE: 21p
+  AWS_ACCOUNT_ID: ${21MM_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_PROD_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_PROD_HXF_SECRET_ACCESS_KEY_ID}
+  AWS_REGION: ${PROD_21MM_WEST_1_REGION}
+  AWS_OIDC_ROLE: ${21MM_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.21mm_prod_west_2_variables: &mtls_21mm_prod_west_2_variables
+  STAGE: 21p
+  AWS_ACCOUNT_ID: ${21MM_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_21MM_PROD_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_21MM_PROD_HXF_SECRET_ACCESS_KEY_ID}
+  AWS_REGION: ${PROD_21MM_WEST_2_REGION}
+  AWS_OIDC_ROLE: ${21MM_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.rtintstgusw2_variables: &rtintstgusw2_variables
+  STAGE: rtintstgw2
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_Stg}
+  ACCESS_KEY: ${CFAI_Access_Key_Stg}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Stg}
+  AWS_REGION: us-west-2
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_Stg_OIDC_ROLE}
+
+.rtintstguse1_variables: &rtintstguse1_variables
+  STAGE: rtintstge1
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_Stg}
+  ACCESS_KEY: ${CFAI_Access_Key_Stg}
+  SECRET_ACCESS: ${CFAI_Secret_Key_Stg}
+  AWS_REGION: us-east-1
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_Stg_OIDC_ROLE}
+
+.rtintprduse1_variables: &rtintprduse1_variables
+  STAGE: rtintprde1
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_prd}
+  ACCESS_KEY: ${CFAI_Access_Key_prd}
+  SECRET_ACCESS: ${CFAI_Secret_Key_prd}
+  AWS_REGION: us-east-1
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_prd_OIDC_ROLE}
+
+.rtintprdusw2_variables: &rtintprdusw2_variables
+  STAGE: rtintprdw2
+  AWS_ACCOUNT_ID: ${CFAI_Account_ID_prd}
+  ACCESS_KEY: ${CFAI_Access_Key_prd}
+  SECRET_ACCESS: ${CFAI_Secret_Key_prd}
+  AWS_REGION: us-west-2
+  AWS_OIDC_ROLE: ${CFAI_Account_ID_prd_OIDC_ROLE}
+
+.dev_ev_variables: &dev_ev_variables
+  STAGE: evdev
+  AWS_ACCOUNT_ID: ${EV_Account_ID_Dev}
+  ACCESS_KEY: ${EV_Access_Key_Dev}
+  SECRET_ACCESS: ${EV_Secret_Key_Dev}
+  AWS_REGION: ${DEV_EV_REGION}
+  AWS_OIDC_ROLE: ${EV_Account_ID_Dev_OIDC_ROLE}
+
+.qa_ev_variables: &qa_ev_variables
+  STAGE: evqa
+  AWS_ACCOUNT_ID: ${EV_Account_ID_QA}
+  ACCESS_KEY: ${EV_Access_Key_QA}
+  SECRET_ACCESS: ${EV_Secret_Key_QA}
+  AWS_REGION: ${DEV_EV_REGION}
+  AWS_OIDC_ROLE: ${EV_Account_ID_QA_OIDC_ROLE}
+
+.stg_ev_variables: &stg_ev_variables
+  STAGE: evstg
+  AWS_ACCOUNT_ID: ${EV_Account_ID_Stg}
+  ACCESS_KEY: ${EV_Access_Key_stg}
+  SECRET_ACCESS: ${EV_Secret_Key_stg}
+  AWS_REGION: ${DEV_EV_REGION}
+  AWS_OIDC_ROLE: ${EV_Account_ID_Stg_OIDC_ROLE}
+
+.prod_ev_variables: &prod_ev_variables
+  STAGE: evmtlsp
+  AWS_ACCOUNT_ID: ${EV_Account_ID_Prod}
+  ACCESS_KEY: ${EV_Access_Key_Prod}
+  SECRET_ACCESS: ${EV_Secret_Key_Prod}
+  AWS_REGION: us-east-1  
+  AWS_OIDC_ROLE: ${EV_Account_ID_Prod_OIDC_ROLE}
+###################### AU #############################
+.qaaumm_variables: &qaaumm_variables
+  STAGE: qaaumm
+  AWS_ACCOUNT_ID: ${AU_MM_ACCOUNT_ID}
+  ACCESS_KEY: ${AU_MM_NONPROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AU_MM_NONPROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_MM_REGION}
+  SERVICE_ROLE: arn:aws:iam::201550068765:user/tmca-ct-tf-admin
+  AWS_OIDC_ROLE: arn:aws:iam::201550068765:user/gitlab-oidc-role #${AU_MM_NP_ACCOUNT_ID_OIDC_ROLE}
+
+.stgaumm_variables: &stgaumm_variables
+  STAGE: stgaumm
+  AWS_ACCOUNT_ID: ${AU_MM_ACCOUNT_ID}
+  ACCESS_KEY: ${AU_MM_NONPROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AU_MM_NONPROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_MM_NONPROD_REGION}
+  SERVICE_ROLE: arn:aws:iam::201550068765:user/tmca-ct-tf-admin
+  AWS_OIDC_ROLE: ${AU_MM_NP_ACCOUNT_ID_OIDC_ROLE}
+
+.prodaumm_variables: &prodaumm_variables
+  STAGE: prodaumm
+  AWS_ACCOUNT_ID: "026090521250"
+  ACCESS_KEY: ${AWS_HXF_AU_TEMP_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_TEMP_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODMMAU_REGION}
+  SERVICE_ROLE: arn:aws:iam::026090521250:role/ctp-terraform-role
+  AWS_OIDC_ROLE: ${AU_MM_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.qaau_mm_variables: &qaau_mm_variables
+  STAGE: qammau
+  AWS_ACCOUNT_ID: ${PNX_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_AU_MM_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_PNX_AU_MM_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_MM_REGION}
+  SERVICE_ROLE: arn:aws:iam::637423214105:role/ctp-cpe-terraform-role
+  AWS_OIDC_ROLE: ${PNX_ACCOUNT_ID_OIDC_ROLE}
+
+.stgmmau_variables: &stgmmau_variables
+  STAGE: stgmmau
+  AWS_ACCOUNT_ID: ${AU_MM_ACCOUNT_ID}
+  ACCESS_KEY: ${AU_MM_NONPROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AU_MM_NONPROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_MM_NONPROD_REGION}
+  SERVICE_ROLE: arn:aws:iam::201550068765:user/tmca-ct-tf-admin
+  AWS_OIDC_ROLE: ${AU_MM_NP_ACCOUNT_ID_OIDC_ROLE}
+
+.stgau_mm_variables: &stgau_mm_variables
+  STAGE: mm-stgau
+  AWS_ACCOUNT_ID: ${AU_MM_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_AU_MM_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_PNX_AU_MM_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_MM_REGION}
+  SERVICE_ROLE: arn:aws:iam::637423214105:role/ctp-cpe-terraform-role
+  AWS_OIDC_ROLE: ${AU_MM_ACCOUNT_ID_OIDC_ROLE}
+
+.qaau_pnx_variables: &qaau_pnx_variables
+  STAGE: ctp-qaau
+  AWS_ACCOUNT_ID: ${PNX_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_AU_MM_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_PNX_AU_MM_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_PNX_REGION}
+  SERVICE_ROLE: arn:aws:iam::637423214105:role/ctp-cpe-terraform-role
+  AWS_OIDC_ROLE: ${PNX_ACCOUNT_ID_OIDC_ROLE}
+
+.stgau_pnx_variables: &stgau_pnx_variables
+  STAGE: ctp-stgau
+  AWS_ACCOUNT_ID: ${PNX_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PNX_AU_MM_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_PNX_AU_MM_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_PNX_REGION}
+  SERVICE_ROLE: arn:aws:iam::637423214105:role/ctp-cpe-terraform-role
+  AWS_OIDC_ROLE: ${PNX_ACCOUNT_ID_OIDC_ROLE}
+
+.prodau_pnx_variables: &prodau_pnx_variables
+  STAGE: prodpnxau
+  AWS_ACCOUNT_ID: "026090553185"
+  ACCESS_KEY: ${AWS_HXF_AU_TEMP_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_TEMP_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  SERVICE_ROLE: arn:aws:iam::026090553185:role/ctp-terraform-role
+  AWS_OIDC_ROLE: ${_OIDC_ROLE}
+
+.prodau_pnx_mtls_variables: &prodau_pnx_mtls_variables
+  STAGE: prodpnxaumtls
+  AWS_ACCOUNT_ID: "026090553185"
+  ACCESS_KEY: ${AWS_HXF_AU_TEMP_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_TEMP_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  SERVICE_ROLE: arn:aws:iam::026090553185:role/ctp-terraform-role
+  AWS_OIDC_ROLE: ${_OIDC_ROLE}
+
+.prodau_mm_variables: &prodau_mm_variables
+  STAGE: prodmmau
+  AWS_ACCOUNT_ID: "026090521250"
+  ACCESS_KEY: ${AWS_HXF_AU_TEMP_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_TEMP_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODMMAU_REGION}
+  SERVICE_ROLE: arn:aws:iam::026090521250:role/ctp-terraform-role
+  AWS_OIDC_ROLE: ${_OIDC_ROLE}
+
+.prodau_mm_mtls_variables: &prodau_mm_mtls_variables
+  STAGE: prodmmaumtls
+  AWS_ACCOUNT_ID: "026090521250"
+  ACCESS_KEY: ${AWS_HXF_AU_TEMP_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_TEMP_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODMMAU_REGION}
+  SERVICE_ROLE: arn:aws:iam::026090521250:role/ctp-terraform-role
+  AWS_OIDC_ROLE: ${_OIDC_ROLE}
+#################### B2C-GAC ########################
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${DEV_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_variables: &stg_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_east_variables: &stg_east_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_west_variables: &stg_west_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_WEST_2_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.au_stg_variables: &au_stg_variables
+  STAGE: stgau
+  AWS_ACCOUNT_ID: ${AU_NON_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_AU_NON_PROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_NON_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_WEST_2_REGION}
+  AWS_OIDC_ROLE: ${AU_NON_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_west_variables: &prod_west_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_WEST_2_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.au_prod_variables: &au_prod_variables
+  STAGE: prodau
+  AWS_ACCOUNT_ID: 871576660329
+  ACCESS_KEY: ${AWS_HXF_AU_PROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${AWS_HXF_AU_PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  AWS_OIDC_ROLE: ${AWS_HXF_AU_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_dkmop_variables: &stg_dkmop_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${DKMOP_NON_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${DKMOP_NON_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${DKMOP_NON_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: us-west-2
+  AWS_OIDC_ROLE: ${DKMOP_NON_PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_dkmop_variables: &prod_dkmop_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${DKMOP_PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${DKMOP_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${DKMOP_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: us-east-1
+  AWS_OIDC_ROLE: ${DKMOP_PROD_ACCOUNT_ID_OIDC_ROLE}
+################ B2C-VIDEO ###########################
+.qa_video_variables: &qa_video_variables
+  STAGE: qa
+  AWS_ACCOUNT_ID: ${VIDEO_PREPROD_ACCOUNT_ID}
+  AWS_OIDC_ROLE: ${VIDEO_OIDC_ROLE}
+  AWS_REGION: ${QA_VIDEO_REGION}
+
+.stg_video_variables: &stg_video_variables
+  STAGE: stg
+  AWS_ACCOUNT_ID: ${VIDEO_PREPROD_ACCOUNT_ID}
+  AWS_OIDC_ROLE: ${VIDEO_OIDC_ROLE}
+  AWS_REGION: ${STG_VIDEO_REGION}
+#######################################################  
+stages:
+  - test
+  - sonar
+  - scan
+  - deploy
+
+include:
+  - project: "$CI_PROJECT_PATH"
+    ref: $CI_COMMIT_REF_NAME
+###########################################################
+unit_test:
+  stage: test
+  image: $CHOFER_IMAGE 
+  script:
+    - npm install && npm run test:cov
+  artifacts:
+     paths:
+       - coverage/lcov.info
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$CI_COMMIT_REF_NAME == "develop"'
+  allow_failure: true
+  
+scan:sonar:
+  stage: sonar
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/sonarsource/sonar-scanner-cli:latest
+  before_script:
+    - npm install && npm run test:cov
+  script:
+    - echo "run sonar scanner"
+    - sonar-scanner -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dproject.settings=sonar-project.properties
+  rules:
+    - if: '$JOB == "build"'
+  needs:
+   - job: unit_test
+     artifacts: true
+  artifacts:
+     paths:
+       - coverage/lcov.info 
+  allow_failure: true
+#################################################################
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-dependency_scanning]
+#############             SBOM                     ##############
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+#############             SECRET DETECTION         ##############
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: true
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+#############                 SAST                 ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest 
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: true
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+################################ Build and Deploy ###############################
+build:deploy:gac:
+  stage: deploy
+  image: $CHOFER_IMAGE
+  before_script:
+    - apt-get update && apt-get install -y curl unzip python3-pip 
+    - pip3 install awscli
+    - ls
+    - export AWS_ACCESS_KEY_ID=$ACCESS_KEY
+    - export AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws s3 ls
+    - npm install -g serverless
+    - npm install request --save
+    - npm config set registry https://registry.npmjs.org/
+    - serverless --version
+    - export SLS_DEBUG=*
+  script:
+    - echo "Deploying from ${STAGE}"
+    - serverless deploy --stage "${STAGE}" --region "${AWS_REGION}" --force --verbose
+  rules:
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cydev"'
+      variables: *dev_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cyqa"'
+      variables: *qa_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cystg"'
+      variables: *stg_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cystgeast2"'
+      variables: *stg_east_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cystgwest2"'
+      variables: *stg_west_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "stgau"'
+      variables: *au_stg_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cyprod"'
+      variables: *prod_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "prodau"'
+      variables: *au_prod_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "17cyprodwest2"'
+      variables: *prod_west_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "dkmopstgwest2"'
+      variables: *stg_dkmop_variables
+    - if: '$DEPLOY_GROUP == "b2c-gac" && $DEPLOY_TO_B2C_GAC == "dkmopprodeast1"'
+      variables: *prod_dkmop_variables
+
+build:deploy:s2s:
+  stage: deploy
+  image: $CHOFER_IMAGE
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - sed -i 's|http://deb.debian.org/debian|http://archive.debian.org/debian|g' /etc/apt/sources.list
+    - sed -i 's|http://security.debian.org/debian-security|http://archive.debian.org/debian-security|g' /etc/apt/sources.list
+    - apt-get -o Acquire::Check-Valid-Until=false update
+    - apt-get update && apt-get install -y python3 python3-pip python3-venv bash jq curl unzip
+    - pip3 install --upgrade pip
+    - pip3 install "cython<3.0.0" wheel
+    - pip3 install "pyyaml==5.4.1" --no-build-isolation
+    - pip3 install awscli
+    - unset AWS_ACCESS_KEY_ID
+    - unset AWS_SECRET_ACCESS_KEY
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws --version
+    - npm config set registry https://registry.npmjs.org/ 
+    - npm install -g serverless 
+    - npm install
+    - aws sts get-caller-identity
+  script:
+    - npx  serverless deploy --stage "${STAGE}" --region "${AWS_REGION}" --force --verbose
+  rules:
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "dev"'
+      variables: *dev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "cyqa"'
+      variables: *cyqa_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsdev"'
+      variables: *mtlsdev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsqa"'
+      variables: *mtlsqa_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsqaau"'
+      variables: *mtlsqaau_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "auqa"'
+      variables: *auqa_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "austg"'
+      variables: *austg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "prdau"'
+      variables: *prdau_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsstgau"'
+      variables: *mtlsstgau_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsprdau"'
+      variables: *mtlsprdau_variables 
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlsdev"'
+      variables: *mtls_21mm_dev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlsqa"'
+      variables: *mtls_21mm_qa_east_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlsqawest"'
+      variables: *mtls_21mm_qa_east_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsrtdev"'
+      variables: *mtlsrtdev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlscfaiqa"'
+      variables: *mtlscfaiqa_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlscfaistg"'
+      variables: *mtlscfaistg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "cfaistguse1"'
+      variables: *cfaistguse1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rentaleast"'
+      variables: *cfaistgus1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rentalwest"'
+      variables: *rentalstg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rentalprd"'
+      variables: *rental_prod_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "cfaiprduse1"'
+      variables: *cfaiprduse1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "cfaiprdusw2"'
+      variables: *cfaiprdusw2_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "stg"'
+      variables: *stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxstgeast"'
+      variables: *pnx_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxstgwest"'
+      variables: *pnx_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxstg"'
+      variables: *pnx_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxstg2"'
+      variables: *pnx_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxprod"'
+      variables: *pnx_prod_mtls_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxmprod"'
+      variables: *pnx_prd_mtls_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxstg"'
+      variables: *pnx_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxstg2"'
+      variables: *pnx_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxprod"'
+      variables: *pnx_prod_mtls_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxdev"'
+      variables: *pnx_dev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "pnxqa"'
+      variables: *pnx_qa_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "eustg"'
+      variables: *eu_stg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlstgeast"'
+      variables: *mtlstg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlstge1"'
+      variables: *mtlstge1_variables 
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlstge"'
+      variables: *mtlstge_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlstgw"'
+      variables: *mtlstgw_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlstgwest"'
+      variables: *mtlstg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlstgeast1"'
+      variables: *mtls_21mm_stg_east_1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlstg2"'
+      variables: *mtls_21mm_stg_east_2_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlstg"'
+      variables: *mtlstg_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlstg"'
+      variables: *mtls_21mm_stg_east_1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "dev-tkm"'
+      variables: *dev-tkm-variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "stgif-tkm"'
+      variables: *stgif-tkm-variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "prod-tkm"'
+      variables: *prod-tkm-variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "prod"'
+      variables: *prod_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsprod"'
+      variables: *mtlsprod_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "mtlsprd"'
+      variables: *mtlsprd_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlprd"'
+      variables: *mtls_21mm_prd_east_1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "21mmtlprod"'
+      variables: *mtls_21mm_prod_east_1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rtintstgusw2"'
+      variables: *rtintstgusw2_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rtintstguse1"'
+      variables: *rtintstguse1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rtintprduse1"'
+      variables: *rtintprduse1_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "rtintprdusw2"'
+      variables: *rtintprdusw2_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "evdev"'
+      variables: *dev_ev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "evqa"'
+      variables: *qa_ev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "evstg"'
+      variables: *stg_ev_variables
+    - if: '$DEPLOY_GROUP == "s2s" && $DEPLOY_TO_S2S == "evprod"'
+      variables: *prod_ev_variables
+
+build:deploy:s2s-au:
+  stage: deploy
+  image: $CHOFER_IMAGE
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - sed -i 's|http://deb.debian.org/debian|http://archive.debian.org/debian|g' /etc/apt/sources.list
+    - sed -i 's|http://security.debian.org/debian-security|http://archive.debian.org/debian-security|g' /etc/apt/sources.list
+    - apt-get -o Acquire::Check-Valid-Until=false update
+    - apt-get update && apt-get install -y python3 python3-pip python3-venv bash jq curl unzip
+    - pip3 install --upgrade pip
+    - pip3 install "cython<3.0.0" wheel
+    - pip3 install "pyyaml==5.4.1" --no-build-isolation
+    - pip3 install awscli
+    - npm config set registry https://registry.npmjs.org/
+    - npm install -g aws-cli serverless@3.38.0 aws-sdk@2.1259.0
+    - npm install
+    - unset AWS_ACCESS_KEY_ID
+    - unset AWS_SECRET_ACCESS_KEY
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - serverless deploy -v --stage $STAGE --region $AWS_REGION
+  rules:
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU== "pnxqaau"'
+      variables: *qaau_pnx_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "pnxstgau"'
+      variables: *stgau_pnx_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "prodpnxau"'
+      variables: *prodau_pnx_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "prodpnxmtlsau"'
+      variables: *prodau_pnx_mtls_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "mmqaau"'
+      variables: *qaau_mm_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "mmstgau"'
+      variables: *stgau_mm_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "stgmmau"'
+      variables: *stgmmau_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "prodmmau"'
+      variables: *prodau_mm_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "prodmmmtlsau"'
+      variables: *prodau_mm_mtls_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "qaaumm"'
+      variables: *qaaumm_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "stgaumm"'
+      variables: *stgaumm_variables
+    - if: '$DEPLOY_GROUP == "s2s-au" && $DEPLOY_TO_S2S_AU == "prodaumm"'
+      variables: *prodaumm_variables    
+
+deploy:b2c-video:
+  stage: deploy
+  image: node:18-bullseye  #$CHOFER_IMAGE
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - apt-get update && apt-get install -y curl unzip
+    - curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+    - unzip awscliv2.zip
+    - ./aws/install
+    - aws --version
+    - npm config set registry https://registry.npmjs.org/
+    - npm install -g serverless@3.38.0 aws-sdk@2.1259.0
+    - npm install
+    - unset AWS_ACCESS_KEY_ID
+    - unset AWS_SECRET_ACCESS_KEY
+    - echo "STAGE=$STAGE"
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - npm install -g ${SERVERLESS}
+    - npm install --save-dev serverless-content-encoding serverless-webpack
+    - aws sts get-caller-identity
+  script:
+    - export NODE_OPTIONS=--openssl-legacy-provider
+    - echo "Using NODE_OPTIONS=$NODE_OPTIONS"
+    - npx serverless deploy --stage $STAGE --region $AWS_REGION
+  rules:
+    - if: '$DEPLOY_GROUP == "b2c-video" && $DEPLOY_TO_B2C_VIDEO == "video-qa"'
+      variables: *qa_video_variables
+    - if: '$DEPLOY_GROUP == "b2c-video" && $DEPLOY_TO_B2C_VIDEO == "video-stg"'
+      variables: *stg_video_variables

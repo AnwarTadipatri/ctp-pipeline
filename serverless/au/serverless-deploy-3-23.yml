@@ -1,0 +1,228 @@
+default:
+  tags:
+    - 17cyk8sjfrog
+  timeout: "150"
+  interruptible: true
+  retry:
+    max: 2
+    when: runner_system_failure
+
+variables:
+  DEV_REGION: "us-west-2"
+  QA_REGION: "us-west-2"
+  STG_REGION: "us-west-2"
+  PRODAU_REGION: "us-east-1"
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_REGION: ${DEV_REGION}
+  AWS_ACCOUNT: ${AU_NON_PROD_ACCOUNT_ID}
+  SERVICE_ROLE: "arn:aws:iam::${AU_NON_PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  LOG_LEVEL: info
+  AWS_ACCESS_KEY_ID: ${AWS_HXF_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_HXF_SECRET_ACCESS_KEY}
+
+.qa_variables: &qa_variables
+  STAGE: qaau
+  AWS_REGION: ${QA_REGION}
+  AWS_ACCOUNT: ${PREPROD_AWS_ACCOUNT_ID}
+  SERVICE_ROLE: "arn:aws:iam::${AWS_ACCOUNT}:role/${CI_LINK_ROLE_NAME}"
+  LOG_LEVEL: info
+  AWS_ACCESS_KEY_ID: ${AWS_HXF_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_HXF_SECRET_ACCESS_KEY}
+
+.stg_variables: &stg_variables
+  STAGE: stgau
+  AWS_REGION: ${STG_REGION}
+  AWS_ACCOUNT: ${PREPROD_AWS_ACCOUNT_ID}
+  SERVICE_ROLE: "arn:aws:iam::${AWS_ACCOUNT}:role/${CI_LINK_ROLE_NAME}"
+  LOG_LEVEL: info
+  AWS_ACCESS_KEY_ID: ${AWS_HXF_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_HXF_SECRET_ACCESS_KEY}
+
+.prodau_variables: &prodau_variables
+  STAGE: prodau
+  AWS_REGION: ${PRODAU_REGION}
+  AWS_ACCOUNT: ${PROD_ACCOUNT_ID}
+  SERVICE_ROLE: "arn:aws:iam::${AWS_ACCOUNT}:role/${CI_LINK_ROLE_NAME}"
+  LOG_LEVEL: info
+  AWS_ACCESS_KEY_ID: ${AWS_HXF_AU_PROD_ACCESS_KEY}
+  AWS_SECRET_ACCESS_KEY: ${AWS_HXF_AU_PROD_SECRET_ACCESS_KEY}
+
+cache:
+  paths:
+    - node_modules/
+
+stages:
+  - unit-test
+  - sonarqube
+  - dev-deploy
+  - dev-uninstall
+  - qa-deploy
+  - qa-uninstall
+  - stg-deploy
+  - stg-uninstall
+  - prodau-deploy
+  - prodau-uninstall
+
+.scan_script: &sonar
+  before_script:
+    - npm cache verify
+    - npm install -D sonarqube-scanner --force --loglevel verbose
+    - npm install -g sonarqube-scanner
+  script:
+    - echo "${SONAR_HOST} -  ${CI_PROJECT_NAME}"
+    - node /usr/bin/sonar-scanner -Dsonar.host.url=$SONAR_HOST -Dsonar.sources="src" -Dsonar.login=$SONAR_TOKEN -Dsonar.projectKey=$CI_PROJECT_NAME
+
+.test_script: &test
+  script:
+    - npm config set registry https://registry.npmjs.org/
+    - npm install --quiet --loglevel=error
+    - node ./node_modules/serverless/bin/serverless --version
+    - npm run report
+
+.deploy_script: &deploy
+  before_script:
+    - pip install awscli
+    - export AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID
+    - export AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY
+    - export AWS_REGION=$AWS_REGION
+    - env
+    - aws sts get-caller-identity
+
+  script:
+    - npm install --quiet --loglevel=error
+    - npm install --save-dev --quiet --loglevel=error
+    - node ./node_modules/serverless/bin/serverless --version
+    # - export SLS_DEBUG=*
+    - node ./node_modules/serverless/bin/serverless create_domain --stage $STAGE --region $AWS_REGION
+    - node ./node_modules/serverless/bin/serverless deploy --stage $STAGE --region $AWS_REGION
+
+  artifacts:
+    paths:
+      - .serverless
+
+.uninstall_script: &uninstall
+  before_script:
+    - pip install awscli
+    - export AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID
+    - export AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY
+    - export AWS_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+  script:
+    - npm install --quiet --loglevel=error
+    - npm install --save-dev --quiet --loglevel=error
+    - node ./node_modules/serverless/bin/serverless --version
+    # - export SLS_DEBUG=*
+    - node ./node_modules/serverless/bin/serverless remove --stage $STAGE --region $AWS_REGION
+  artifacts:
+    paths:
+      - .serverless
+
+sonarqube:test:
+  <<: *sonar
+  stage: sonarqube
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *dev_variables
+
+unit_test:test:
+  <<: *test
+  stage: unit-test
+  image: node:14
+  variables:
+    <<: *dev_variables
+
+deploy:dev:
+  <<: *deploy
+  stage: dev-deploy
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *dev_variables
+  except:
+    refs:
+      - tags
+      - master
+  when: manual
+
+uninstall:dev:
+  <<: *uninstall
+  stage: dev-uninstall
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *dev_variables
+  except:
+    refs:
+      - tags
+      - master
+  when: manual
+
+deploy:qa:
+  <<: *deploy
+  stage: qa-deploy
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *qa_variables
+  except:
+    refs:
+      - tags
+      - master
+  when: manual
+
+uninstall:qa:
+  <<: *uninstall
+  stage: qa-uninstall
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *qa_variables
+  except:
+    refs:
+      - tags
+      - master
+  when: manual
+
+deploy:stg:
+  <<: *deploy
+  stage: stg-deploy
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *stg_variables
+  except:
+    refs:
+      - tags
+      - master
+  when: manual
+
+uninstall:stg:
+  <<: *uninstall
+  stage: stg-uninstall
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *stg_variables
+  except:
+    refs:
+      - tags
+      - master
+  when: manual
+
+deploy:prodau:
+  <<: *deploy
+  stage: prodau-deploy
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *prodau_variables
+  only:
+    refs:
+      - tags
+  when: manual
+
+uninstall:prodau:
+  <<: *uninstall
+  stage: prodau-uninstall
+  image: nikolaik/python-nodejs:python3.8-nodejs14
+  variables:
+    <<: *prodau_variables
+  only:
+    refs:
+      - tags
+  when: manual

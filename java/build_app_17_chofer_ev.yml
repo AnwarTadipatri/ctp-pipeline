@@ -1,0 +1,331 @@
+---
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+    
+image: maven:3.8.5-openjdk-17-slim #$JFROG_CHOFER_IMAGE 
+########### VARIABLES #############
+variables: &variables
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "scan"
+      - "build"
+    description: "Choose 'build' from options"
+  DEPLOY_TO:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "17cy"
+      - "InMarket-AU"
+    description: "Choose 'deploy to qa & stg' from options"
+  JOB_NAME:
+    value: ""
+    options:
+      - "module1"
+      - "module2"
+      - "module3"
+      - "module4"
+    description: "Choose 'deploy to qa & stg' from options"
+  DEPLOY_ENV: "dev"
+  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
+  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  UpstreamPath: ${CI_PROJECT_PATH}
+# Define the common variables anchor
+.common-variables: &common-variables
+  DEPLOY_ENV: "dev"
+  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
+  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  UpstreamPath: ${CI_PROJECT_PATH}
+####### CACHE  & INCLUDE ##########
+cache:
+  paths:
+    - .m2/repository
+  policy: push
+
+include:
+  - project: "$CI_PROJECT_PATH"
+    ref: $CI_COMMIT_REF_NAME
+    file: ".ci-configuration.yml"
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+###########   STAGES ##############
+stages:
+  - test
+  - sonar
+  - scan
+  - code-build
+  - image-build
+  - container-scan
+  - deploy
+  - deploy-qa
+  - approve-stg
+  - approve-stg-au
+  - deploy-stg
+  - deploy-stg-au
+  - approve-prod
+  - approve-prod-au
+  - push-image
+  - deploy-prod
+  - deploy-prod-au
+  - rollback
+######### ENV VARIABLES ###########
+
+########### BUILD & TEST ##########
+test:
+  stage: test
+  before_script:
+    - java --version
+  script:
+    - mvn $MAVEN_CLI_OPTS clean
+    - mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent test jacoco:report
+  coverage: "/Total.*?([0-9]{1,3})%/"
+  artifacts:
+    paths:
+      - target/site/jacoco/index.html
+      - target/site/jacoco/jacoco.xml
+  rules:
+    - if: '$JOB == "build"'
+  allow_failure: true
+########### SONAR SCAN ############
+scan:sonar:
+  stage: sonar
+  script:
+    - ls -lart
+    - mvn $MAVEN_CLI_OPTS verify sonar:sonar -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dsonar.qualitygate.wait=true -Dsonar.scm.provider=git
+  needs:
+    - job: test
+      artifacts: true
+  rules:
+    - if: '$JOB == "build"'
+  cache:
+    key: "${CI_JOB_NAME}"
+    paths:
+      - .sonar/cache
+  allow_failure: true
+  dependencies: [test]
+########## DEPENDENCY SCAN ########
+gemnasium-maven-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium-maven 
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-maven-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    # Ensure the file exists
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-maven-dependency_scanning]
+#############  SBOM  ##############
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+######### SECRET DETECTION ########
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+#############  SAST  ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+########### IMAGE BUILD ###########
+########### BUILD CODE ###########
+build_batch_jobs:
+  stage: code-build
+  image: maven:3.8.5-openjdk-17-slim
+  allow_failure: false
+  environment:
+    name: ${DEPLOY_ENV}
+  rules:
+    - if: '$JOB == "build"'
+  parallel:
+    matrix:
+      - job_name: $JOB_NAME  #"vgi-batch-code-coverage-report-module"
+      # - job_name: "vgi-carb-report-vin-generation-batch-job"
+      # - job_name: "vgi-charged-amount-update-batch-job"
+      # - job_name: "vgi-charged-amount-update-repo"
+      # - job_name: "vgi-clean-assist-charge-calculation-batch-job"
+      # - job_name: "vgi-lcfs-aggregated-claimed-unclaimed-batch-job"
+      # - job_name: "vgi-lcfs-aggregated-registered-vin-batch-job"
+      # - job_name: "vgi-lcfs-all-charging-data-report-batch-job"
+      # - job_name: "vgi-lcfs-common-module"
+      # - job_name: "vgi-processing-raw-events-job"
+      # - job_name: "vgi-sxm-eligibility-job"
+      # - job_name: "vgi-vin-ccpa-job"
+  before_script:
+    - pwd
+    - ls -altr
+    - echo "build batch jobs started"
+    - env
+  script:
+    - |
+      echo "Building $CI_JOB_NAME"
+      mvn -pl .,vgi-lcfs-common-module,${CI_JOB_NAME} clean install -q -P${DEPLOY_ENV} -Dmaven.test.skip=true
+  after_script:
+    - echo "build jobs completed"
+    - pwd
+    - ls -latr ${CI_JOB_NAME}
+  artifacts:
+    paths:
+      - ${CI_JOB_NAME}/target/${CI_JOB_NAME}.jar
+  variables:
+    <<: *common-variables
+  when: manual
+######### CONTAINER-SCAN ##########

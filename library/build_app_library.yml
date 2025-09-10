@@ -1,0 +1,300 @@
+---
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/maven:3.8.3-openjdk-17
+
+variables:
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "build"
+    description: "Choose 'build' from options"
+
+  MAVEN_OPTS: "-Dhttps.protocols=TLSv1.2 -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=WARN -Dorg.slf4j.simpleLogger.showDateTime=true -Djava.awt.headless=true"
+  MAVEN_CLI_OPTS: "-s .m2/settings.xml --batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true"
+  MAVEN_REPO_KEY: libs-snapshot-local
+  DEV_REGION: "us-east-1"
+
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${DEV_REGION}
+
+cache:
+  paths:
+    - .m2/repository
+    - target/
+
+stages:
+  - test
+  - sonar
+  - scan
+  - container-scan
+  - build
+  - image-deploy
+
+
+.ctp_script: &ctp |
+    #!/usr/bin/env bash
+    echo ""
+    echo "             CCCCCCCCCCC       TTTTTTTTTTTTTTTTTTTTT     PPPPPPPPPPPPPPPP"
+    echo "          CCCCCCCCCCCCCCCC     TTTTTTTTTTTTTTTTTTTTT      PPPPPPPPPPPPPPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP        PPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP        PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPP       PPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPPPPP"
+    echo "      CCCCC                            TTTTT              PPPPPPPPPPPPP"
+    echo "       CCCCC           CCCCC           TTTTT              PPPPP"
+    echo "        CCCCCC        CCCCCC           TTTTT              PPPPP"
+    echo "          CCCCCCCCCCCCCCCCC            TTTTT              PPPPP"
+    echo "             CCCCCCCCCCC               TTTTT              PPPPP"
+    echo ""
+    echo "     You are using CTP's Centralized DevOps Pipeline for any pipeline related "
+    echo "     issues please understand the error before reaching out to ConnectedSamurais@toyota.com"
+    echo "     --------------------------------------------------------------------------------------"
+    echo ""
+
+#################  Test #################
+test:
+  stage: test
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/maven:3.8.3-openjdk-17
+  before_script:
+    - *ctp
+    - java -version
+    - mvn $MAVEN_CLI_OPTS clean package
+  script:
+    - mvn $MAVEN_CLI_OPTS org.jacoco:jacoco-maven-plugin:prepare-agent test
+  after_script:
+    - ls target
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+###############  Scan Code  ####################
+scan:sonar:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/maven:3.8.3-openjdk-17
+  needs:
+    - job: test
+      artifacts: true
+  allow_failure: true
+  script:
+    - *ctp
+    - mvn $MAVEN_CLI_OPTS verify sonar:sonar -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dsonar.qualitygate.wait=true -Dsonar.scm.provider=git
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+#############           DEPENDENCY SCAN            ##############
+gemnasium-maven-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium-maven
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+  dependencies: [scan:sonar]
+ 
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+ 
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-maven-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then
+        echo "jq is not installed! Exiting.";
+        exit 1;
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+  dependencies: [gemnasium-maven-dependency_scanning]
+#############             SECRET DETECTION         ##############
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+  dependencies: [scan:sonar]
+ 
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+  dependencies: [secret_detection]
+#############                 SAST                 ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+  dependencies: [scan:sonar]
+ 
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $JOB == "build"'
+  dependencies: [gitlab-advanced-sast]
+
+############### Builds Images ####################
+.build_script: &build
+  artifacts:
+    paths:
+      - $CACHE_PATH
+    expire_in: 30 days
+  rules:
+    - if: '$JOB == "build"'
+  script:
+    - *ctp
+    - java -version
+    - mvn $MAVEN_CLI_OPTS clean package
+  after_script:
+    - ls $CACHE_PATH
+  needs:
+    - job: secret_detection
+    - job: gitlab-advanced-sast
+    - job: gemnasium-maven-dependency_scanning
+    - job: trivy
+
+BuildDeploy:
+  <<: *build
+  stage: build
+  image: maven:3.8.3-openjdk-17
+  before_script:
+    - java -version
+  script:
+    - mvn $MAVEN_CLI_OPTS clean
+    - mvn $MAVEN_CLI_OPTS package
+    - mvn $MAVEN_CLI_OPTS deploy
+  after_script:
+    - ls target
+  artifacts:
+    paths:
+      - target
+    expire_in: 30 days
+  rules:
+    - if: '$JOB == "build"'

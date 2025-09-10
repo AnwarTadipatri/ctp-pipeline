@@ -1,0 +1,546 @@
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+variables:
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "build"
+    description: "Choose 'build' from options"
+  DEPLOY_TO:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "17cydev"
+      - "17cyqa"
+      - "17cystg"
+      - "17cystgwest2"
+      - "17cyprod"
+      - "17cyprodwest2"
+      - "17cyqaau"
+      - "17cyqaauv2"
+      - "17cystgau"
+      - "17cystgauv2"
+      - "17cyprodau"
+      - "17cyprodauv2"
+      - "17cyprod2au"
+      - "17cytest"
+    description: "Choose deployment environment (only needed for deploy jobs)"
+  # DELETE_TO:
+  #   value: "choose options from drop-down"
+  #   description: "Choose deployment environment (only needed for deploy jobs)"
+
+  DEV_REGION: 'us-east-1' 
+  QA_REGION: 'us-east-2' 
+  STG_REGION: 'us-east-1' 
+  STG_WEST_2_REGION: 'us-west-2' 
+  PROD_REGION: 'us-east-1' 
+  PROD_WEST_2_REGION: 'us-west-2' 
+  QAAU_REGION: us-west-2
+  STGAU_REGION: us-west-2
+  PRODAU_REGION: us-east-1
+  CHOFER_IMAGE:  "node:24.4.0-alpine3.21" #"node:18.19-buster-slim" 
+  SERVERLESS: serverless@2.72.2 
+############## NA ############
+.dev_variables: &dev_variables
+  STAGE: devnew
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${DEV_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.qa_variables: &qa_variables
+  STAGE: qanew
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QA_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_variables: &stg_variables
+  STAGE: stgnew
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_test_variables: &stg_test_variables
+  STAGE: tstnw1 
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stg_west_variables: &stg_west_variables
+  STAGE: sw2
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STG_WEST_2_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_variables: &prod_variables
+  STAGE: pe1
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_REGION}
+  SERVICE_ROLE: 'arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}'
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prod_west_variables: &prod_west_variables
+  STAGE: pw2
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_PRDHXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_PRDHXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PROD_WEST_2_REGION}
+  SERVICE_ROLE: 'arn:aws:iam::${PROD_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}'
+  AWS_OIDC_ROLE: ${PROD_ACCOUNT_ID_OIDC_ROLE}
+########### AU #############
+.qaau_variables: &qaau_variables
+  STAGE: qaau
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.qaauv2_variables: &qaauv2_variables
+  STAGE: qaauv2
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stgau_variables: &stgau_variables
+  STAGE: stgau
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.stgauv2_variables: &stgauv2_variables
+  STAGE: stgauv2
+  AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_HXF_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_REGION}
+  AWS_OIDC_ROLE: ${PREPROD_ACCOUNT_ID_OIDC_ROLE}
+
+.prodau_variables: &prodau_variables
+  STAGE: prodau
+  AWS_ACCOUNT_ID: ${PRODAU_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_AU_PROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${PRODAU_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  AWS_OIDC_ROLE: "arn:aws:iam::${PRODAU_ACCOUNT_ID}:role/gitlab-oidc-role"
+
+.prodauv2_variables: &prodauv2_variables
+  STAGE: prodauv2
+  AWS_ACCOUNT_ID: ${PRODAU_ACCOUNT_ID}
+  ACCESS_KEY: ${AWS_HXF_AU_PROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  SERVICE_ROLE: "arn:aws:iam::${PRODAU_ACCOUNT_ID}:role/${CI_LINK_ROLE_NAME}"
+  AWS_OIDC_ROLE: "arn:aws:iam::871576660329:role/gitlab-oidc-role"
+
+.prod2au_variables: &prod2au_variables
+  STAGE: prod2au
+  AWS_ACCOUNT_ID: "871576660329"
+  ACCESS_KEY: ${AWS_HXF_AU_PROD_ACCESS_KEY}
+  SECRET_ACCESS: ${AWS_HXF_AU_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  SERVICE_ROLE: "arn:aws:iam::871576660329:role/${CI_LINK_ROLE_NAME}"
+  AWS_OIDC_ROLE: "arn:aws:iam::871576660329:role/gitlab-oidc-role"
+
+stages:
+  - test
+  - sonar
+  - scan
+  - deploy
+
+include:
+  - project: "$CI_PROJECT_PATH"
+    ref: $CI_COMMIT_REF_NAME
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml 
+############################################################
+unit_test:
+  stage: test
+  image: $CHOFER_IMAGE 
+  script:
+    - npm install && npm run test:cov
+  artifacts:
+     paths:
+       - coverage/lcov.info
+  rules:
+    - if: '$JOB == "build"'
+    - if: '$CI_COMMIT_REF_NAME == "develop"'
+  allow_failure: true
+  
+scan:sonar:
+  stage: sonar
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/sonarsource/sonar-scanner-cli:latest
+  before_script:
+    - npm install && npm run test:cov
+  script:
+    - echo "run sonar scanner"
+    - sonar-scanner -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dproject.settings=sonar-project.properties
+  rules:
+    - if: '$JOB == "build"'
+  needs:
+   - job: unit_test
+     artifacts: true
+  artifacts:
+     paths:
+       - coverage/lcov.info 
+  allow_failure: true
+#################################################################
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-dependency_scanning]
+#############             SBOM                     ##############
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+#############             SECRET DETECTION         ##############
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: true
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+# secret-analyzer:
+#   stage: scan
+#   allow_failure: true
+#   image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+#   needs:
+#     - job: secret_detection
+#       artifacts: true
+#   script:
+#     - apk add --no-cache jq
+#     - echo "Checking for secrets..."
+#     - |
+#       if [ -f "gl-secret-detection-report.json" ]; then
+#         vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+#         if [ "$vul" -gt "0" ]; then
+#           echo "$vul Vulnerabilities found!"
+#           jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+#           exit 1
+#         else
+#           echo "No vulnerabilities found. Continuing with the pipeline."
+#         fi
+#       else
+#         echo "Report file not found. Assuming no secrets were found."
+#       fi
+#   rules:
+#     - if: '$JOB == "build"' 
+#   dependencies: [secret_detection]
+#############                 SAST                 ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest 
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: true
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/library/alpine:3.19
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+######################### Approval stage ########################################
+# Approval for staging
+approval:stg:
+  stage: deploy
+  environment:
+    name: stage
+    action: start
+  script:
+    - echo "Manual approval for staging deployment"
+  when: manual
+  allow_failure: false
+  rules:
+    - if: '$DEPLOY_TO == "17cystg"'
+    - if: '$DEPLOY_TO == "17cystgwest2"'
+    - if: '$DEPLOY_TO == "17cystgau"'
+    - if: '$DEPLOY_TO == "17cystgauv2"'
+
+# Approval for production
+approval:prod:
+  stage: deploy
+  environment:
+    name: prod
+    action: start
+  script:
+    - echo "Manual approval for production deployment"
+  when: manual
+  allow_failure: false
+  rules:
+    - if: '$DEPLOY_TO == "17cyprod"'
+    - if: '$DEPLOY_TO == "17cyprodwest2"'
+    - if: '$DEPLOY_TO == "17cyprodau"'
+    - if: '$DEPLOY_TO == "17cyprodauv2"'
+    - if: '$DEPLOY_TO == "17cyprod2au"'
+################################ Build and Deploy ###############################
+build:deploy:
+  stage: deploy
+  image: $CHOFER_IMAGE
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - apk update && apk add curl unzip python3 py3-pip aws-cli
+    - unset AWS_ACCESS_KEY_ID
+    - unset AWS_SECRET_ACCESS_KEY
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - echo "AWS_OIDC_ROLE= '$AWS_OIDC_ROLE'"
+    - echo "AWS_ROLE_ARN= '$AWS_ROLE_ARN'"
+    - aws sts get-caller-identity
+    - npm install -g ${SERVERLESS}
+    - npm install --save-dev serverless-content-encoding
+    - serverless --version
+    - export SLS_DEBUG=*
+  script:
+    - echo "Deploying from ${STAGE}"
+    - serverless deploy --stage "${STAGE}" --region "${AWS_REGION}" --force --verbose
+  rules:
+    - if: '$DEPLOY_TO == "17cydev"'
+      variables: *dev_variables
+    - if: '$DEPLOY_TO == "17cytest"'
+      variables: *stg_test_variables
+    - if: '$DEPLOY_TO == "17cyqa"'
+      variables: *qa_variables
+    - if: '$DEPLOY_TO == "17cystg"'
+      variables: *stg_variables
+      needs: [approval:stg]
+    - if: '$DEPLOY_TO == "17cystgwest2"'
+      variables: *stg_west_variables
+      needs: [approval:stg]
+    - if: '$DEPLOY_TO == "17cyprod"'
+      variables: *prod_variables
+      needs: [approval:prod]
+    - if: '$DEPLOY_TO == "17cyprodwest2"'
+      variables: *prod_west_variables
+      needs: [approval:prod]
+    - if: '$DEPLOY_TO == "17cyqaau"'
+      variables: *qaau_variables
+    - if: '$DEPLOY_TO == "17cyqaauv2"'
+      variables: *qaauv2_variables
+    - if: '$DEPLOY_TO == "17cystgau"'
+      variables: *stgau_variables
+      needs: [approval:stg]
+    - if: '$DEPLOY_TO == "17cystgauv2"'
+      variables: *stgauv2_variables
+      needs: [approval:stg]
+    - if: '$DEPLOY_TO == "17cyprodau"'
+      variables: *prodau_variables
+      needs: [approval:prod]
+    - if: '$DEPLOY_TO == "17cyprodauv2"'
+      variables: *prodauv2_variables
+      needs: [approval:prod]
+    - if: '$DEPLOY_TO == "17cyprod2au"'
+      variables: *prod2au_variables
+      needs: [approval:prod]
+################ delete the deployment ##############
+build:delete:
+  stage: deploy
+  image: $CHOFER_IMAGE
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - apt-get update && apt-get install -y curl unzip python3-pip 
+    - pip3 install awscli
+    - unset AWS_ACCESS_KEY_ID
+    - unset AWS_SECRET_ACCESS_KEY
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - npm install -g ${SERVERLESS}
+    - npm install --save-dev serverless-content-encoding
+    - serverless --version
+    - export SLS_DEBUG=*
+  script:
+    - echo "Deploying from ${STAGE}"
+  # Get the CloudFormation stack name used by Serverless
+    - export STACK_NAME="notifications-${STAGE}"
+  # Fetch the deployment bucket name from the stack outputs
+    - export BUCKET_NAME=$(aws cloudformation describe-stacks --stack-name $STACK_NAME --query "Stacks[0].Outputs[?OutputKey=='ServerlessDeploymentBucketName'].OutputValue" --output text)
+    - echo "Deleting all object versions from $BUCKET_NAME"
+  # Delete all object versions
+    - |
+      aws s3api list-object-versions --bucket $BUCKET_NAME --query='Versions[].{Key:Key,VersionId:VersionId}' --output=text | \
+        awk '{print $2,$1}' | \
+        while read versionId key; do
+          aws s3api delete-object --bucket "$BUCKET_NAME" --key "$key" --version-id "$versionId"
+        done
+  # Delete all delete markers
+    - |
+      aws s3api list-object-versions --bucket $BUCKET_NAME --query='DeleteMarkers[].{Key:Key,VersionId:VersionId}' --output=text | \
+        awk '{print $2,$1}' | \
+        while read versionId key; do
+          aws s3api delete-object --bucket "$BUCKET_NAME" --key "$key" --version-id "$versionId"
+        done
+  # Now remove the stack
+    - serverless remove --stage "${STAGE}" --region "${AWS_REGION}" --force --verbose
+  rules:
+    - if: '$DELETE_TO == "17cydev"'
+      variables: *dev_variables
+    - if: '$DELETE_TO == "17cyqa"'
+      variables: *qa_variables
+    - if: '$DELETE_TO == "17cystg"'
+      variables: *stg_variables
+    - if: '$DELETE_TO == "17cystgwest2"'
+      variables: *stg_west_variables
+    - if: '$DELETE_TO == "17cyprod"'
+      variables: *prod_variables
+    - if: '$DELETE_TO == "17cyprodwest2"'
+      variables: *prod_west_variables
+    - if: '$DELETE_TO == "17cyqaau"'
+      variables: *qaau_variables
+    - if: '$DELETE_TO == "17cyqaauv2"'
+      variables: *qaauv2_variables
+    - if: '$DELETE_TO == "17cystgau"'
+      variables: *stgau_variables
+    - if: '$DELETE_TO == "17cystgauv2"'
+      variables: *stgauv2_variables
+    - if: '$DELETE_TO == "17cyprodau"'
+      variables: *prodau_variables
+    - if: '$DELETE_TO == "17cyprodauv2"'
+      variables: *prodauv2_variables
+    - if: '$DELETE_TO == "17cyprod2au"'
+      variables: *prod2au_variables

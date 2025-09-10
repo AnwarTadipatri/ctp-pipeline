@@ -1,0 +1,40 @@
+default:
+  tags:
+    - 21MMk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "trigger"'
+
+include:
+  - template: Secret-Detection.gitlab-ci.yml
+  - local: ../scripts/*.py
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/DAST.gitlab-ci.yml
+ 
+secret_detection:
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: "true"
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$CI_COMMIT_REF_NAME == "dev"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature.*$/'
+    - if: '$CI_COMMIT_REF_NAME =~ /^bugfix.*$/'
+    - if: '$CI_COMMIT_REF_NAME =~ /^poc.*$/'
+    - if: '$CI_COMMIT_REF_NAME =~ /^hotfix.*$/'
+
+variables:
+  API_VERSION: v0.1
+  SERVICE_NAME: 
+  VAULT_VERSION: 1.6.3
+ 

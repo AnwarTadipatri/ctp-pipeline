@@ -1,0 +1,389 @@
+---
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+    
+image: maven:3.8.5-openjdk-17-slim #$JFROG_CHOFER_IMAGE 
+########### VARIABLES #############
+variables: &variables
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "scan"
+      - "build"
+    description: "Choose 'build' from options"
+  DEPLOY_TO:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "17cy"
+      - "InMarket-AU"
+    description: "Choose 'deploy to qa & stg' from options"
+  JOB_NAME:
+    value: ""
+    options:
+      - "module1"
+      - "module2"
+      - "module3"
+      - "module4"
+    description: "Choose 'deploy to qa & stg' from options"
+  DEPLOY_ENV: "dev"
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  UpstreamPath: ${CI_PROJECT_PATH}
+  GO_IMAGE: "registry.gitlab.com/ctp1/platform-engineering/cicd/golden-images/build-base-images/go-lang/chofer-golang-22:latest"
+# Define the common variables anchor
+.common-variables: &common-variables
+  DEPLOY_ENV: "dev"
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
+  UpstreamPath: ${CI_PROJECT_PATH}
+####### CACHE  & INCLUDE ##########
+cache:
+  paths:
+    - .m2/repository
+  policy: push
+
+include:
+  - project: "$CI_PROJECT_PATH"
+    ref: $CI_COMMIT_REF_NAME
+    file: ".ci-configuration.yml"
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+###########   STAGES ##############
+stages:
+  - lint
+  - test
+  - sonar
+  - scan
+  - code-build
+  - image-build
+  - container-scan
+  - deploy
+  - deploy-qa
+  - approve-stg
+  - approve-stg-au
+  - deploy-stg
+  - deploy-stg-au
+  - approve-prod
+  - approve-prod-au
+  - push-image
+  - deploy-prod
+  - deploy-prod-au
+  - rollback
+######### ENV VARIABLES ###########
+
+#############    TEST   ##########
+test:
+  # extends: .go_build_settings
+  stage: test
+  image: $GO_IMAGE
+  variables:
+    CGO_ENABLED: 0
+  before_script:
+    - go version
+    - go env -w GOPRIVATE=go.telematicsct.com/thanos
+    - echo "machine gitlab.com login gitlab-ci-token password ${DEP_REPO_ACCESS}" > ~/.netrc
+    - cat ~/.netrc
+    - export GOSUMDB=off
+  script:
+    - go test ./... -cover -coverprofile=coverage.out
+    - go tool cover -func=coverage.out | grep total | awk '{print $3}'
+    - go test  ./... -json > tests.json
+  artifacts:
+    paths:
+      - coverage.out
+  rules:
+    - if: $PRESTAGE == "true"
+  needs:
+    - job: lint
+  allow_failure: false
+########################## PUBLISH-COVERAGE ##########################
+publish_coverage:
+  stage: test
+  variables:
+    CGO_ENABLED: 0
+  image: $GO_IMAGE
+  before_script:
+    - go version
+    - go env -w GOPRIVATE=go.telematicsct.com/thanos
+    - echo "machine gitlab.com login gitlab-ci-token password ${DEP_REPO_ACCESS}" > ~/.netrc
+    - cat ~/.netrc
+    - export GOSUMDB=off
+    - go mod download
+  script:
+    - GOBIN=$PWD/.bin go install github.com/ory/go-acc@latest
+    - export PATH=$PWD/.bin:$PATH
+    - which go-acc
+    - go-acc ./... -o coverage.xml
+    - ls -al coverage.xml
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: 'cobertura'
+        path: coverage.xml
+  rules:
+    - if: $PRESTAGE == "true"
+    - if: $PUBLISH_COVERAGE == "true"
+  needs:
+    - job: test
+      artifacts: true
+  allow_failure: false
+
+########### SONAR SCAN ############
+scan:sonar:
+  stage: sonar
+  script:
+    - ls -lart
+    - mvn $MAVEN_CLI_OPTS verify sonar:sonar -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dsonar.qualitygate.wait=true -Dsonar.scm.provider=git
+  needs:
+    - job: test
+      artifacts: true
+  rules:
+    - if: '$JOB == "build"'
+  cache:
+    key: "${CI_JOB_NAME}"
+    paths:
+      - .sonar/cache
+  allow_failure: true
+  dependencies: [test]
+########## DEPENDENCY SCAN ########
+gemnasium-maven-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:latest 
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium-maven 
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-maven-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  script:
+    - apk add --no-cache jq
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    # Ensure the file exists
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-maven-dependency_scanning]
+#############  SBOM  ##############
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [scan:sonar]
+######### SECRET DETECTION ########
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: false
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+#############  SAST  ##############
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: false
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [scan:sonar]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+########### IMAGE BUILD ###########
+########### BUILD CODE ###########
+.docker:
+  image: "docker:23"
+  before_script:
+    - until docker info; do sleep 1; done
+    - docker login -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_PASSWORD} ${CI_REGISTRY}
+    - |-
+      if [ $CI_COMMIT_TAG != '' ]; then
+        export TagVersion=$CI_COMMIT_TAG;
+      else
+        export TagVersion=$(cat VERSION)
+      fi
+    - echo $TagVersion
+.build-poller: &buildPoller
+  image:
+    name: golang:alpine
+  before_script:
+    - echo "Build & deploy to $DEPLOY_ENV environment"
+    - apk update
+    - apk add zip
+    - apk add gettext python3 py3-pip make npm nodejs
+    - apk add --no-cache aws-cli
+    # - pip3 --no-cache-dir install awscli
+    - mkdir -p /go/src/ev-chargers-integrate /go/src/_/builds
+    - cp -r $CI_PROJECT_DIR /go/src/ev-chargers-integrate
+    - ln -s /go/src/ev-chargers-integrate /go/src/_/builds/ev-chargers-integrate
+  script:
+    - make
+    - cd cmd/geo-polygon-buffer
+    - npm install --save
+  artifacts:
+    paths:
+      - bin/**
+      - cmd/geo-polygon-buffer/**/**
+image:build:
+  stage: build
+  image: $GO_IMAGE
+  before_script:
+    - echo "Build & deploy to $DEPLOY_ENV environment"
+    # - amazon-linux-extras install docker
+    # - aws --version
+    # - docker --version
+    # - env
+    # - yum install -y jq
+    # - yum install -y tar
+    # - aws sts get-caller-identity
+    # - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin v0.18.1
+    - docker login -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_PASSWORD} ${CI_REGISTRY}
+    # - if [ -n "$CI_COMMIT_TAG" ]; then export TagVersion=$CI_COMMIT_TAG; else export TagVersion=$(cat VERSION); fi
+    - echo $TagVersion
+    - export DOCKER_BUILDKIT=1
+  script:
+    - docker build -f $DockerFile -t ${ECR_NAME}-${DEPLOY_ENV}:$CI_PIPELINE_IID .
+    - echo "Tagging image..."
+    - docker tag ${ECR_NAME}-${DEPLOY_ENV}:$CI_PIPELINE_IID ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_NAME}-${DEPLOY_ENV}:$CI_COMMIT_SHORT_SHA
+    - aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+    - docker push ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_NAME}-${DEPLOY_ENV}:$CI_COMMIT_SHORT_SHA
+    - docker pull ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_NAME}-${DEPLOY_ENV}:$CI_COMMIT_SHORT_SHA 
+    - docker save ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_NAME}-${DEPLOY_ENV}:$CI_COMMIT_SHORT_SHA >> ${DEPLOY_ENV}-$CI_COMMIT_SHORT_SHA.tar
+    - trivy image --input ${DEPLOY_ENV}-$CI_COMMIT_SHORT_SHA.tar
+
+######### CONTAINER-SCAN ##########

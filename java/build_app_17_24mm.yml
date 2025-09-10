@@ -1,0 +1,510 @@
+default:
+  tags:
+    - 24mm-shared-runner
+  retry:
+    max: 2
+    when: runner_system_failure
+
+include:
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+  - template: Security/Container-Scanning.gitlab-ci.yml 
+
+variables:
+  API_VERSION: v0.1
+  SERVICE_NAME: vehicle-service
+  VAULT_VERSION: 1.6.3
+  MULTI_REGION: na
+  DS_REMEDIATE: "false"
+  DS_EXCLUDED_ANALYZERS: "gemnasium-maven,gemnasium-python" 
+  SAST_EXCLUDED_ANALYZERS: "bandit,eslint,phpcs-security-audit,spotbugs"
+
+stages:
+  - test
+  - build
+  - build-eu
+  - helm-build
+  - image-scan
+  - deploy-dev
+  - approval-qa
+  - deploy-qa
+  - approval-preprod
+  - deploy-preprod
+  - approval-prod
+  - deploy-prod
+  - validate-k8s
+
+lint:
+  stage: test
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/golangci/golangci-lint:v1.52.2
+  tags:
+    - 24mm-shared-runner
+  script:
+    - golangci-lint version
+    - golangci-lint run --timeout 4m
+  rules:
+    - allow_failure: true
+
+unit-test:
+  stage: test
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/golang:1.22-alpine
+  tags:
+    - 24mm-shared-runner
+  services:
+    - name: mongo:4
+      entrypoint: ["/usr/bin/mongod", "--bind_ip_all", "--replSet", "rs0"]
+      alias: mongo
+  variables:
+    CGO_ENABLED: 0
+    TEST_USING_GITLAB_SERVICE: "1"
+    APP_MONGO_URI: "mongodb://mongo:27017"
+    APP_MONGO_ASSOCIATION_DATABASE: "vehicle-registration-service-test"
+    APP_MONGO_ASSOCIATION_COLLECTION: "association"
+    APP_MONGO_ASSOCIATION_NEWCOLLECTION: "new-association"
+    APP_MONGO_WAIVER_DATABASE: "vehicle-registration-service-test"
+    APP_MONGO_WAIVER_COLLECTION: "subscription-waiver"
+    APP_MONGO_INITIALIZEREPLSET: "true"
+    APP_MONGO_TIMEOUT: 60s
+    APP_MONGO_REPLSETCONFIGURATION: ''
+  script:
+    - GOWORK=off go test ./... -cover -tags=${MULTI_REGION} -coverprofile=coverage-${MULTI_REGION}.out
+    - GOWORK=off go test -short ./... -json  -tags=${MULTI_REGION} >> test.json
+  artifacts:
+    paths:
+      - coverage-${MULTI_REGION}.out
+      - test.json
+  rules:
+    - allow_failure: true
+
+sonar:
+  stage: test
+  tags:
+    - 24mm-shared-runner
+  image:
+    name: ${DOCKER_HUB_REPO}sonarsource/sonar-scanner-cli:4.7.0
+    entrypoint: [""]
+  cache:
+    key: "${CI_JOB_NAME}"
+    paths:
+      - .sonar/cache
+  variables:
+    SONAR_HOST_URL: https://sonar.ctdevops.com
+    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+  script:
+    - sonar-scanner
+  needs: 
+    - job: unit-test
+      artifacts: true
+  rules:
+    - allow_failure: true
+#Dependency Scanning
+gemnasium-dependency_scanning:
+  stage: test
+  image: registry.gitlab.com/security-products/gemnasium:5
+  variables:
+    DS_EXCLUDED_ANALYZERS: "gemnasium-maven,gemnasium-python"
+    DS_MAX_DEPTH: 20
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - 'gl-dependency-scanning-report.json'
+  allow_failure: true
+
+build-service-eu:
+  <<: *build-template-eu
+  variables:
+    RELEASEVERSION: "${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}-${MULTI_REGION}"
+    REMOTE_REGISTRY: "registry.gitlab.com/ctp1/ctp-tme/eu/upvr/vehicle-service"
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^v[0-9].*/ && $JOB == "build-eu" && $MULTI_REGION == "eu"'
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "build-eu" && $MULTI_REGION == "eu"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "build-eu" && $MULTI_REGION == "eu"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $MULTI_REGION == "eu"'
+      when: manual
+      allow_failure: true
+
+build-service:
+  <<: *build-template
+  variables:
+    RELEASEVERSION: "${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}-${MULTI_REGION}"
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-dev-na"'
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-qa-na"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-qa-na"'
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-preprod-na"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-na"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-usw1"'
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-use1"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push"'
+      when: manual
+      allow_failure: true
+
+container_scanning:
+  stage: image-scan
+  variables:
+    CS_IMAGE: "${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}-${MULTI_REGION}"
+    SECURE_LOG_LEVEL: 'debug'
+    CS_REGISTRY_USER: "${CI_REGISTRY_USER}"
+    CS_REGISTRY_PASSWORD: "${CI_REGISTRY_PASSWORD}"
+  rules: 
+    - if: $MULTI_REGION == "eu"
+      when: never
+    - allow_failure: true
+      when: on_success
+  needs: [build-service]
+  
+check-licenses:
+  stage: test
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/golang:1.22-alpine
+  script:
+    - ./bin/check-licenses.sh
+  rules:
+    - allow_failure: true
+      when: manual
+
+.validate-k8s: &validate-k8s
+  script:
+    - kubectl get pods -n ${KUBE_NAMESPACE}
+    - kubectl describe deployment/vehicle-service -n ${KUBE_NAMESPACE}
+
+.vault-auth: &vault-auth
+  - apt-get update
+  - apt-get install -y python3-pip python3-dev
+  - apt-get install -y ca-certificates openssl
+  - apt-get install -y wget
+  - wget -qO /tmp/vault.zip "https://releases.hashicorp.com/vault/${VAULT_VERSION}/vault_${VAULT_VERSION}_linux_amd64.zip"
+  - apt-get install -y unzip
+  - unzip -d /bin /tmp/vault.zip
+  - chmod 755 /bin/vault
+  - curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+  - unzip awscliv2.zip
+  - sudo ./aws/install --update
+  - aws --version
+  # set vault address
+  - export VAULT_ADDR=${VAULT_ADDR}
+  # set vault namespace
+  - export VAULT_NAMESPACE=${VAULT_NAMESPACE}
+  # Authenticate and Get token
+  - export VAULT_TOKEN="$(vault write -field=token ${VAULT_TOKEN_VALUE} role=${VAULT_GITLAB_JWT_ROLE} jwt=$VAULT_ID_TOKEN)"
+
+.vault-pull-secrets: &vault-pull-secrets
+  - export MONGO_ATLAS_USERNAME=$(vault kv get -field=VRS_MONGO_ATLAS_USERNAME -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/db)
+  - export MONGO_ATLAS_PASSWORD=$(vault kv get -field=VRS_MONGO_ATLAS_PASSWORD -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/db)
+  - export PNR_API_IDP_CLIENT_SECRET=$(vault kv get -field=PNR_API_IDP_CLIENT_SECRET -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export PLACESAPI=$(vault kv get -field=PLACESAPI -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export PNR_API_IDP_CLIENT_ID=$(vault kv get -field=PNR_API_24MM_IDP_CLIENT_ID -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export PNR_API_IDP_CLIENT_SECRET=$(vault kv get -field=PNR_API_24MM_IDP_CLIENT_SECRET -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export CVS_API_KEY=$(vault kv get -field=CVS_API_KEY -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export SMS_IDP_TOKEN=$(vault kv get -field=SMS_IDP_TOKEN -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export APP_S2SCLIENTCREDS_CLIENTID=$(vault kv get -field=S2S_CLIENT_ID -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export APP_S2SCLIENTCREDS_CLIENTSECRET=$(vault kv get -field=S2S_CLIENT_SECRET -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export CVS_CACHE_SERVER=$(vault kv get -field=CVS_CACHE_SERVER_USW2 -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export CVS_CACHE_SERVER_PASSWORD=$(vault kv get -field=CVS_CACHE_SERVER_PASSWORD_USW2 -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+  - export CVS_CACHE_SERVER_USERNAME=$(vault kv get -field=CVS_CACHE_SERVER_USERNAME -ns tmna-ct/${VAULT_ENV_FOLDER_NAME}/userprofile kv/dev)
+
+.build-template-eu: &build-template-eu
+  stage: build-eu
+  before_script:
+    - apt-get update
+    # - apt-get install -y jq
+    - apt-get install -y tar
+    - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin v0.18.1
+  script:
+    # Build and tag the docker image
+    - docker build --network=host -t "${CI_PROJECT_NAME}:${CI_COMMIT_REF_SLUG}" --build-arg GO_DOCKER_IMAGE=$JFROG_DOCKER_HUB_ARTIFACTORY/golang:1.22-alpine --build-arg MULTI_REGION=${MULTI_REGION} "${WORKDIR:-.}/"
+    - docker build --network=host -t "${CI_PROJECT_NAME}:${CI_COMMIT_REF_SLUG}" --build-arg GO_DOCKER_IMAGE=$JFROG_DOCKER_HUB_ARTIFACTORY/golang:1.22-alpine --build-arg MULTI_REGION=${MULTI_REGION} "${WORKDIR:-.}/"
+    # TODO: make go builds deterministic and tag with sha256 of the binary
+    - docker login -u ${TME_REMOTE_USER} -p ${TME_REMOTE_PASSWORD} ${REMOTE_REGISTRY}
+    - echo ${CI_REGISTRY_IMAGE}:${RELEASEVERSION}
+    - docker tag ${CI_PROJECT_NAME}:${CI_COMMIT_REF_SLUG} "${REMOTE_REGISTRY}:${RELEASEVERSION}"
+    - docker push ${REMOTE_REGISTRY}:${RELEASEVERSION}
+    - echo ${REMOTE_REGISTRY}:${RELEASEVERSION}
+    - docker pull ${REMOTE_REGISTRY}:${RELEASEVERSION}
+    - docker save ${REMOTE_REGISTRY}:${RELEASEVERSION} >> ${RELEASEVERSION}.tar
+    - trivy image --input ${RELEASEVERSION}.tar
+
+.build-template: &build-template
+  stage: build
+  tags:
+    - 24mm-shared-runner
+    # - '[[ ${CI_COMMIT_REF_SLUG} = "master" ]] && DOCKER_TAG="latest" || DOCKER_TAG="${CI_COMMIT_REF_SLUG}"'
+    # Build and tag the docker image
+  before_script:
+    - docker login -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_PASSWORD} ${CI_REGISTRY}
+    - set +e
+    - docker manifest inspect ${CI_REGISTRY_IMAGE}:${RELEASEVERSION} &> docker_inspect_result_temp
+    - set -e
+  script: |
+    echo "MULTI-REGION - ${MULTI_REGION}"
+    cat docker_inspect_result_temp
+    if grep schemaVersion docker_inspect_result_temp > /dev/null; then
+        echo ${CI_REGISTRY_IMAGE}:${RELEASEVERSION}
+        echo "Docker image present, skipping build and push steps"
+    else
+        docker build --network=host -t "${CI_PROJECT_NAME}:${CI_COMMIT_REF_SLUG}" --build-arg MULTI_REGION=${MULTI_REGION} "${WORKDIR:-.}/"
+        echo ${CI_REGISTRY_IMAGE}:${RELEASEVERSION}
+        docker tag ${CI_PROJECT_NAME}:${CI_COMMIT_REF_SLUG} "${CI_REGISTRY_IMAGE}:${RELEASEVERSION}"
+        docker push ${CI_REGISTRY_IMAGE}:${RELEASEVERSION}
+        echo ${CI_REGISTRY_IMAGE}:${RELEASEVERSION}
+    fi
+    docker logout
+
+.helm-deploy-template: &helm-deploy-template
+  stage: helm-build
+  tags:
+    - 24mm-shared-runner
+  script:
+    - sudo apt-get update -y
+    - sudo apt-get install -y ca-certificates curl
+    - sudo  curl -LO https://storage.googleapis.com/kubernetes-release/release/$(curl -s https://storage.googleapis.com/kubernetes-release/release/stable.txt)/bin/linux/amd64/kubectl
+    - sudo chmod +x ./kubectl
+    - sudo mv ./kubectl /usr/local/bin/kubectl
+    - curl https://baltocdn.com/helm/signing.asc | sudo apt-key add -
+    - sudo apt-get install apt-transport-https --yes
+    - echo "deb https://baltocdn.com/helm/stable/debian/ all main" | sudo tee /etc/apt/sources.list.d/helm-stable-debian.list
+    - sudo apt-get update -y
+    - sudo apt-get install -y helm unzip
+    - export CI_LAST_UPDATED=$(date +'%s')
+    - kubectl version --client
+    - kubectl config get-contexts
+    - kubectl config use-context $CLUSTER
+    - kubectl config set-context --current --namespace=$NAMESPACE
+    - echo "new build"
+    # # Special case the devd environment name
+    # - '[[ ${CI_ENVIRONMENT_NAME} = "devd" ]] && export ENVIRONMENT_NAME="dev" || export ENVIRONMENT_NAME="${CI_ENVIRONMENT_NAME}"'
+    # Template the deployment manifest
+    - cd "${WORKDIR:-.}/k8s/"
+    - kubectl create --dry-run=true -o yaml secret docker-registry gitlab-registry --docker-server=${CI_REGISTRY} --docker-username=${K8S_REGISTRY_USERNAME} --docker-password=${K8S_REGISTRY_PASSWORD} | sed '/creationTimestamp/d' >> helm-deploy/templates/secret.yaml
+    # Set the default variables
+    - 'echo "global:" > helm-deploy/default-values.yaml'
+    - 'echo " CI_PROJECT_PATH_SLUG: ${CI_PROJECT_PATH_SLUG}" >> helm-deploy/default-values.yaml'
+    - 'echo " CI_ENVIRONMENT_SLUG: ${CI_ENVIRONMENT_SLUG}" >> helm-deploy/default-values.yaml'
+    - 'echo " CI_COMMIT_SHORT_SHA: ${CI_COMMIT_SHORT_SHA}" >> helm-deploy/default-values.yaml'
+    - 'echo " CI_ENVIRONMENT_URL: ${CI_ENVIRONMENT_URL}" >> helm-deploy/default-values.yaml'
+    - 'echo " APP_TRACING_AGENTHOSTNAME: ${APP_TRACING_AGENTHOSTNAME}" >> helm-deploy/default-values.yaml'
+    - 'echo " CLUSTER_NAME: ${CLUSTER_NAME}" >> helm-deploy/default-values.yaml'
+    - 'echo " GITLAB_USER_LOGIN: ${GITLAB_USER_LOGIN}"  >> helm-deploy/default-values.yaml'
+    - 'echo " CI_COMMIT_BRANCH: ${CI_COMMIT_BRANCH}" | sed "s/\//./g"  >> helm-deploy/default-values.yaml'
+    - 'echo " MULTI_REGION: ${MULTI_REGION}" >> helm-deploy/default-values.yaml'
+    - 'echo " CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}-${MULTI_REGION}" >> helm-deploy/default-values.yaml'
+    # cat the default values"
+    - cat helm-deploy/default-values.yaml
+    # Helm Template
+    - helm template ${CI_ENVIRONMENT_NAME} -f helm-deploy/default-values.yaml -f ${VALUES_FILE} --debug --set global.configmap.data.APP_SERVERPUSH_CLIENTCREDENTIALS_CLIENTID=${PNR_API_IDP_CLIENT_ID}  --set global.configmap.data.APP_SERVERPUSH_CLIENTCREDENTIALS_CLIENTSECRET=${PNR_API_IDP_CLIENT_SECRET} --set global.configmap.data.APP_CVSCACHE_USERNAME=${CVS_CACHE_SERVER_USERNAME} --set global.configmap.data.APP_CVSCACHE_PASSWORD=${CVS_CACHE_SERVER_PASSWORD} --set global.configmap.data.APP_CVSCACHE_SERVER=${CVS_CACHE_SERVER} --set global.configmap.data.APP_SMS_IDP_AUTHTOKEN=${SMS_IDP_TOKEN} --set global.app.region=${REGION} --set CS_IMAGE=${CS_IMAGE} --set global.configmap.data.APP_S2SCLIENTCREDS_CLIENTID=${APP_S2SCLIENTCREDS_CLIENTID} --set global.configmap.data.APP_S2SCLIENTCREDS_CLIENTSECRET=${APP_S2SCLIENTCREDS_CLIENTSECRET} --set global.configmap.data.APP_MONGO_URI=${APP_MONGO_URI} --set global.CLUSTER_NAME=${CLUSTER_NAME} --set global.CI_ENVIRONMENT_SLUG=${CI_ENVIRONMENT_SLUG} --set global.CI_PROJECT_PATH_SLUG=${CI_PROJECT_PATH_SLUG} --set global.CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA} --set global.app.env=${ENV} --set global.app.APP_TRACING_ENV=${ENV} --set global.configmap.data.APP_ENVNAME=${ENV} ./helm-deploy > dev-template.yaml
+    - cat dev-template.yaml
+    # - kubectl get namespace
+    # Helm apply
+    - helm upgrade ${CI_ENVIRONMENT_NAME} --install  -f helm-deploy/default-values.yaml -f ${VALUES_FILE} --set global.configmap.data.APP_SERVERPUSH_CLIENTCREDENTIALS_CLIENTID=${PNR_API_IDP_CLIENT_ID}  --set global.configmap.data.APP_SERVERPUSH_CLIENTCREDENTIALS_CLIENTSECRET=${PNR_API_IDP_CLIENT_SECRET} --set global.configmap.data.APP_CVSCACHE_USERNAME=${CVS_CACHE_SERVER_USERNAME} --set global.configmap.data.APP_CVSCACHE_PASSWORD=${CVS_CACHE_SERVER_PASSWORD} --set global.configmap.data.APP_CVSCACHE_SERVER=${CVS_CACHE_SERVER} --set global.configmap.data.APP_SMS_IDP_AUTHTOKEN=${SMS_IDP_TOKEN} --set global.app.region=${REGION} --set CS_IMAGE=${CS_IMAGE} --set global.configmap.data.APP_S2SCLIENTCREDS_CLIENTID=${APP_S2SCLIENTCREDS_CLIENTID} --set global.configmap.data.APP_S2SCLIENTCREDS_CLIENTSECRET=${APP_S2SCLIENTCREDS_CLIENTSECRET} --set global.configmap.data.APP_MONGO_URI=${APP_MONGO_URI} --set global.CLUSTER_NAME=${CLUSTER_NAME} --set global.CI_ENVIRONMENT_SLUG=${CI_ENVIRONMENT_SLUG} --set global.CI_PROJECT_PATH_SLUG=${CI_PROJECT_PATH_SLUG} --set global.CI_COMMIT_SHORT_SHA=${CI_COMMIT_SHORT_SHA} --set global.app.env=${ENV} --set global.app.APP_TRACING_ENV=${ENV} --set global.configmap.data.APP_ENVNAME=${ENV} ./helm-deploy --debug
+    - helm ls -a
+    - kubectl get all
+    - docker logout
+    - echo "Logging into ECR Repository"
+    - aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 837432931185.dkr.ecr.us-east-1.amazonaws.com
+    - export network=$(docker network ls | grep common | awk '{print $2}')
+    # qa automation pipeline kickoff (regression testing)
+    - if [ ${CI_ENVIRONMENT_NAME} = "qa" ]; then curl --request POST --header "PRIVATE-TOKEN:$ONE_TEST" "https://gitlab.toyotaconnected.net/api/v4/projects/1099/pipeline_schedules/112/play"; fi
+    # stg-if automation pipeline kickoff (regression testing)
+    # - if [ ${CI_ENVIRONMENT_NAME} = "stg-if" ]; then curl --request POST --header "PRIVATE-TOKEN:$ONE_TEST" "https://gitlab.toyotaconnected.net/api/v4/projects/1099/pipeline_schedules/111/play"; fi
+    # stg automation pipeline kickoff (regression testing)
+    - if [ ${CI_ENVIRONMENT_NAME} = "stg" ]; then curl --request POST --header "PRIVATE-TOKEN:$ONE_TEST" "https://gitlab.toyotaconnected.net/api/v4/projects/1099/pipeline_schedules/108/play"; fi
+    # preprod automation pipeline kickoff (regression testing)
+    - if [ ${CI_ENVIRONMENT_NAME} = "preprod" ]; then curl --request POST --header "PRIVATE-TOKEN:$ONE_TEST" "https://gitlab.toyotaconnected.net/api/v4/projects/1099/pipeline_schedules/136/play"; fi
+    # - printenv
+    - >
+      if [ "${network}" == "common" ]; then
+        echo "Network Common already exists"
+      else
+        docker network create --driver bridge common
+      fi
+    - |
+      docker run --network common \
+        -e LEDGER_CLI_LOG_LEVEL \
+        -e LEDGER_API_KEY \
+        -e GITLAB_CI \
+        -e CI_PROJECT_NAME \
+        -e CI_PROJECT_URL \
+        -e CI_COMMIT_BRANCH \
+        -e CI_COMMIT_TAG \
+        -e CI_COMMIT_SHA \
+        -e CI_COMMIT_MESSAGE \
+        -e CI_COMMIT_TITLE \
+        -e CI_COMMIT_AUTHOR \
+        -e GITLAB_USER_NAME \
+        -e CI_JOB_URL \
+        -e CI_JOB_STATUS \
+        837432931185.dkr.ecr.us-east-1.amazonaws.com/ledger/ledger-cli \
+        --host "api.ledger.stg.telematicsct.com" \
+        --app-name "vehicle-service" \
+        --app-type "backend" \
+        --ci-container-image  "${CS_IMAGE}" \
+        --ci-status success \
+        --deployment-cloud AWS \
+        --deployment-env "${env}" \
+        --deployment-account-id "${ACCOUNT}" \
+        --deployment-region "${REGION}" \
+        --deployment-target-system EKS \
+        --deployment-status success \
+        --tag "vehicle-service" \
+        --tag "24mm" \
+        --tag "${env}"
+
+dev-west-2-deploy:
+  <<: *helm-deploy-template
+  stage: deploy-dev
+  environment:
+    name: 24mm-dev
+  before_script:
+    - export DEPLOYMENT_ENV=dev
+  variables:
+    CLUSTER: ctp1/tmna-ct/gitlab-kubernetes-agent:onekube-devd-usw2-k8-0
+    NAMESPACE: vehicle-service-3491-env-24mm-dev-nyupd8
+    CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}-${MULTI_REGION}
+    APP_TRACING_AGENTHOSTNAME: '${HOST_IP}'
+    VALUES_FILE: helm-deploy/${MULTI_REGION}/values-dev.yaml
+    REGION: us-west-2
+    CI_DEBUG_TRACE: "true"
+    CLUSTER_NAME: ${CI_PROJECT_NAME}
+    CI_ENVIRONMENT_SLUG: 24mm-dev
+    ENV: 24mm-dev
+    ACCOUNT: "${DEV_ACCOUNT}"
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-dev-na"'
+      when: manual
+      allow_failure: true
+
+qa-deployment-approval:
+  stage: approval-qa
+  needs:
+    - job: dev-west-2-deploy
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-qa-na"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-qa-na"'
+      when: manual
+  retry:
+    max: 2
+
+qa-west-2-deploy:
+  <<: *helm-deploy-template
+  stage: deploy-qa
+  environment:
+    name: 24mm-qa-usw2
+  needs:
+    - job: qa-deployment-approval
+  variables:
+    CLUSTER: ctp1/tmna-ct/gitlab-kubernetes-agent:onekube-qa-usw2-k8-0
+    NAMESPACE: vehicle-service-3491-env-24mm-qa-usw2-oc5awh
+    CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}-${MULTI_REGION}
+    VALUES_FILE: helm-deploy/${MULTI_REGION}/values-qa.yaml
+    REGION: us-west-2
+  rules:
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-qa-na"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-qa-na"'
+      when: manual
+
+stage-deployment-approval:
+  stage: approval-preprod
+  needs:
+    - job: qa-west-2-deploy
+  script:
+    - echo "Approval required to deploy to STAGE environment"
+  environment:
+    name: stage
+    action: start
+  allow_failure: false
+  retry:
+    max: 2
+
+preprod-east-1-deploy:
+  <<: *helm-deploy-template
+  stage: deploy-preprod
+  environment:
+    name: 24mm-preprod-use1
+  needs:
+    - job: stage-deployment-approval
+  variables:
+    CLUSTER: ctp1/tmna-ct/gitlab-kubernetes-agent:onekube-preprod-use1-k8-0
+    NAMESPACE: vehicle-service-3491-env-24mm-preprod-05at71
+    CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}
+    VALUES_FILE: helm-deploy/${MULTI_REGION}/values-preprod.yaml
+    REGION: us-east-1
+  rules:
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-preprod-na"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-na"'
+      when: manual
+      allow_failure: true
+
+preprod-east-2-deploy:
+  <<: *helm-deploy-template
+  stage: deploy-preprod
+  environment:
+    name: 24mm-preprod-use2
+  needs:
+    - job: stage-deployment-approval
+  variables:
+    CLUSTER: ctp1/tmna-ct/gitlab-kubernetes-agent:onekube-preprod-use2-k8-0
+    NAMESPACE: vehicle-service-3491-env-24mm-preprod-05at71
+    CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}9
+    VALUES_FILE: helm-deploy/${MULTI_REGION}/values-preprod.yaml
+    REGION: us-east-2
+  rules:
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-preprod-use2"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-use2"'
+      when: manual
+      allow_failure: true
+
+preprod-west-1-deploy:
+  <<: *helm-deploy-template
+  stage: deploy-preprod
+  environment:
+    name: 24mm-preprod-usw1
+  needs:
+    - job: stage-deployment-approval
+  variables:
+    CLUSTER: ctp1/tmna-ct/gitlab-kubernetes-agent:onekube-preprod-usw1-k8-0
+    NAMESPACE: vehicle-service-3491-env-24mm-preprod-xipuk8 # TODO fix when ready to deploy to west 1 cluster.
+    CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}
+    VALUES_FILE: helm-deploy/${MULTI_REGION}/values-preprod.yaml
+    REGION: us-west-1
+  rules:
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-preprod-usw1"'
+      when: manual
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-usw1"'
+      when: manual
+
+preprod-west-2-deploy:
+  <<: *helm-deploy-template
+  stage: deploy-preprod
+  environment:
+    name: 24mm-preprod-usw2
+  needs:
+    - job: stage-deployment-approval
+  variables:
+    CLUSTER: ctp1/tmna-ct/gitlab-kubernetes-agent:onekube-preprod-usw2-k8-0
+    NAMESPACE: vehicle-service-3491-env-24mm-preprod-xipuk8 # TODO fix when ready to deploy to west 1 cluster.
+    CS_IMAGE: ${CI_REGISTRY_IMAGE}:${SERVICE_NAME}-${API_VERSION}-${CI_COMMIT_SHORT_SHA}
+    VALUES_FILE: helm-deploy/${MULTI_REGION}/values-preprod.yaml
+    REGION: us-west-2
+  rules:
+    - if: '$CI_COMMIT_REF_NAME == "main" && $JOB == "deploy-preprod-na"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_COMMIT_REF_NAME =~ /^feature/ && $JOB == "deploy-preprod-na"'
+      when: manual
+

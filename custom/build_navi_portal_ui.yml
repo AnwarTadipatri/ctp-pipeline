@@ -1,0 +1,486 @@
+default:
+  tags:
+    - 17cyk8sjfrog
+  retry:
+    max: 2
+    when: runner_system_failure
+
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - .node_modules/
+
+variables:
+  JOB:
+    value: "choose options from drop-down"
+    options:
+      - "choose options from drop-down"
+      - "build"
+      - "QA"
+      - "STG"
+      - "PROD"
+      - "QA-AU"
+      - "STG-AU"
+      - "PROD-AU"
+      - "buildqaau"
+      - "buildstgau"
+      - "buildprodau"
+    description: "Choose 'build' from options"
+# ----------------- SHARED VARIABLES ----------------- #
+.dev_variables: &dev_variables
+  STAGE: dev
+  AWS_REGION: ${DEV_REGION}
+  PREPROD_AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  CLOUDFRONT_ID: ${DEV_CDN_DISTRIBUTION_ID}
+  AWS_OIDC_ROLE: "arn:aws:iam::${PREPROD_ACCOUNT_ID}:role/gitlab-oidc-role"
+
+.qa_variables: &qa_variables
+  STAGE: qa
+  AWS_REGION: ${QA_REGION}
+  PREPROD_AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  CLOUDFRONT_ID: ${QA_CDN_DISTRIBUTION_ID}
+  AWS_OIDC_ROLE: "arn:aws:iam::${PREPROD_ACCOUNT_ID}:role/gitlab-oidc-role"
+
+.stage_variables: &stg_variables
+  STAGE: stg
+  AWS_REGION: ${STG_REGION}
+  PREPROD_AWS_ACCOUNT_ID: ${PREPROD_ACCOUNT_ID}
+  CLOUDFRONT_ID: ${STG_CDN_DISTRIBUTION_ID}
+  AWS_OIDC_ROLE: "arn:aws:iam::${PREPROD_ACCOUNT_ID}:role/gitlab-oidc-role"
+
+.prod_variables: &prod_variables
+  STAGE: prod
+  AWS_ACCOUNT_ID: ${PROD_ACCOUNT_ID}
+  AWS_REGION: ${PROD_REGION}
+  CLOUDFRONT_ID: ${PROD_CDN_DISTRIBUTION_ID}
+  AWS_OIDC_ROLE: "arn:aws:iam::${PROD_ACCOUNT_ID}:role/gitlab-oidc-role"
+# ----------------- AU VARIABLES ----------------- #
+.qaau_variables: &qaau_variables
+  STAGE: qaau
+  AWS_ACCOUNT_ID: ${AU_NON_PROD_ACCOUT_ID}
+  ACCESS_KEY: ${AWS_AU_QA_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_AU_QA_SECRET_ACCESS_KEY}
+  AWS_REGION: ${QAAU_REGION}
+  STGAU_DISTRIBUTION_ID: ${QAAU_DIST_ID}
+  S3_BUCKET_NAME: ${QAAU_BUCKET_NAME} #"tmca-ctportal.qa.telematicsct.com.au"
+  AWS_OIDC_ROLE: "arn:aws:iam::${AU_NON_PROD_ACCOUT_ID}:role/gitlab-oidc-role"
+
+.stgau_variables: &stgau_variables
+  STAGE: stgau
+  AWS_ACCOUNT_ID: ${AU_NON_PROD_ACCOUT_ID}
+  ACCESS_KEY: ${AWS_AU_NON_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_AU_NON_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${STGAU_REGION}
+  STGAU_DISTRIBUTION_ID: ${STGAU_DIST_ID}
+  S3_BUCKET_NAME: ${STGAU_BUCKET_NAME}  #"ct-portal.stg.telematicsct.com.au"
+  AWS_OIDC_ROLE: "arn:aws:iam::${AU_NON_PROD_ACCOUT_ID}:role/gitlab-oidc-role"
+
+.prodau_variables: &prodau_variables
+  STAGE: prodau
+  AWS_ACCOUNT_ID: ${AU_PROD_ACCOUT_ID}
+  ACCESS_KEY: ${AWS_AU_PROD_ACCESS_KEY_ID}
+  SECRET_ACCESS: ${AWS_AU_PROD_SECRET_ACCESS_KEY}
+  AWS_REGION: ${PRODAU_REGION}
+  STGAU_DISTRIBUTION_ID: ${PRODAU_DIST_ID}
+  S3_BUCKET_NAME: ${PRODAU_BUCKET_NAME} #"ct-portal.stg.telematicsct.com.au"
+  AWS_OIDC_ROLE: "arn:aws:iam::${AU_PROD_ACCOUT_ID}:role/gitlab-oidc-role"
+# ----------------- STAGES ----------------- # 
+stages:
+  - coverage
+  - test
+  - scan
+  - build
+  - approve-stg
+  - approve-prod
+  - deploy
+
+include:
+  - local: ../scripts/*.py
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+# ----------------- JOB TEMPLATES ----------------- #
+.build: &build
+  before_script:
+    - apt update && apt install jq -y
+    - npm install
+  script:
+    - npm run build -- --mode $STAGE
+  artifacts:
+    paths:
+      - dist/
+
+.publish_to_s3: &publishToS3
+  image: python:latest
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - apt update && apt install jq -y
+    - pip install awscli --upgrade
+  script:
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - aws s3 cp dist/ s3://ctportal.$STAGE.telematicsct.com/navi/ --recursive
+    - aws cloudfront create-invalidation --region $AWS_REGION --distribution-id $CLOUDFRONT_ID --paths "/*"
+
+.publish_to_prod_s3: &publishToProdS3
+  image: python:latest
+  before_script:
+    - apt update && apt install jq -y
+    - pip3 install awscli --upgrade
+  script:
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - aws s3 cp dist/ s3://ctportal.telematicsct.com/navi/ --recursive
+    - aws cloudfront create-invalidation --region $AWS_REGION --distribution-id $CLOUDFRONT_ID --paths "/*"
+
+.build_toyota_au: &aubuild
+  id_tokens:
+    MY_OIDC_TOKEN:
+      aud: https://gitlab.com
+  image: nikolaik/python-nodejs:python3.6-nodejs16-alpine
+  before_script:
+    - apk add --update python3 py-pip jq wget tar
+    - pip install awscli --upgrade
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - echo "AWS_REGION=$AWS_REGION"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/web_identity_token
+    - echo "${MY_OIDC_TOKEN}" > $AWS_WEB_IDENTITY_TOKEN_FILE
+    - export AWS_ROLE_ARN=${AWS_OIDC_ROLE} 
+    - export AWS_DEFAULT_REGION=$AWS_REGION
+    - aws sts get-caller-identity
+    - wget https://nodejs.org/dist/v16.18.0/node-v16.18.0-linux-x64.tar.xz
+    - tar xvf node-v16.18.0-linux-x64.tar.xz
+    - mv node-v16.18.0-linux-x64 node-local
+    - chmod +x node-local/bin/*
+    - export NODE_HOME=$(pwd)/node-local
+    - export PATH=$NODE_HOME/bin:$PATH
+  script:
+    - npm ci
+    - npm install --unsafe-perm node-sass
+    - npm install phantomjs-prebuilt@2.1.16 --ignore-scripts
+    - npm run build -- --mode $STAGE
+    - chmod -R 0755 dist/
+    - aws s3 rm s3://${S3_BUCKET_NAME}/navi --recursive
+    - aws s3 cp dist/ s3://${S3_BUCKET_NAME}/navi --recursive
+    - aws cloudfront create-invalidation --distribution-id $STGAU_DISTRIBUTION_ID --paths /*
+# ----------------- BUILD JOBS ----------------- #
+test_ui:
+  stage: coverage
+  image: node:latest
+  before_script: 
+    - apt update && apt install jq -y
+    - npm install
+  script:
+    - npm run test-coverage
+  artifacts:
+     paths:
+       - coverage/lcov.info
+  rules:
+    - if: '$JOB == "build"'  
+     
+sonarqube_analysis:
+  stage: test
+  image: sonarsource/sonar-scanner-cli:latest
+  before_script: 
+    - apt update && apt install jq -y
+    - npm install
+  needs:
+   - job: test_ui
+     artifacts: true
+  script:
+    - echo "run sonar scanner"
+    - sonar-scanner -Dsonar.host.url=$SONAR_ENTERPRISE_HOST -Dsonar.login=$SONAR_ENTERPRISE_TOKEN -Dproject.settings=sonar-project.properties
+  rules:
+    - if: '$JOB == "build"'
+# ----------------- DEPENDENCY SCAN ----------------- #
+gemnasium-dependency_scanning:
+  stage: scan
+  cache: []
+  image: registry.gitlab.com/security-products/$DS_ANALYZER_NAME:5.2.12
+  variables:
+    DS_LOG_LEVEL: debug
+    DS_MAX_DEPTH: 20
+    DS_ANALYZER_NAME: gemnasium
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+  allow_failure: true
+  rules:
+    - if: $DEPENDENCY_SCANNING_DISABLED == 'true' || $DEPENDENCY_SCANNING_DISABLED == '1'
+      when: never
+    - if: $DS_EXCLUDED_ANALYZERS =~ /gemnasium([^-]|$)/
+      when: never
+    - if: '$JOB == "build"'  
+  dependencies: [sonarqube_analysis]
+ 
+ds-analyzer:
+  stage: scan
+  allow_failure: true
+  needs:
+    - job: gemnasium-dependency_scanning
+      artifacts: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  script:
+    - apk add --no-cache jq nodejs npm
+    - |
+      # Check if jq is installed
+      if ! command -v jq &>/dev/null; then 
+        echo "jq is not installed! Exiting."; 
+        exit 1; 
+      fi
+    - echo "Checking if dependency scanning report exists..."
+    - |
+      if [[ -f "gl-dependency-scanning-report.json" ]]; then
+        echo "Dependency scanning report found!";
+        echo "Scanning for high and critical vulnerabilities..."
+        # Check for high or critical vulnerabilities
+        if jq -e '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical")' gl-dependency-scanning-report.json > /dev/null; then
+          echo "!!! High or Critical vulnerabilities detected !!!"
+          jq '.vulnerabilities[] | select(.severity == "High" or .severity == "Critical") | {id, severity, description}' gl-dependency-scanning-report.json
+          exit 80
+        else
+          echo "No High or Critical vulnerabilities detected.";
+        fi
+      else
+        echo "No dependency scanning report found! Exiting.";
+        exit 1;
+      fi
+  rules:
+    - if: '$JOB == "build"'  
+  dependencies: [gemnasium-dependency_scanning]
+# ----------------- SBOM TEST ----------------- #
+trivy:
+  stage: scan
+  artifacts:
+    paths:
+      - trivy-report.json
+    reports:
+      cyclonedx: gl-sbom-cyclonedx.json
+    expire_in: 1 week
+    when: always
+  image: aquasec/trivy:0.58.2
+  allow_failure: true
+  script:
+    - trivy repository --security-checks vuln --format json --output trivy-report.json --quiet --exit-code 0 .
+    - trivy fs --format cyclonedx --output gl-sbom-cyclonedx.json .
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonarqube_analysis]
+# ----------------- SECRET DETECTION ----------------- #
+secret_detection:
+  cache: []
+  stage: scan
+  image: registry.gitlab.com/security-products/secrets:latest
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: true
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  allow_failure: true
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      secret_detection: gl-secret-detection-report.json
+    paths:
+      - gl-secret-detection-report.json
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonarqube_analysis]
+
+secret-analyzer:
+  stage: scan
+  allow_failure: true
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: secret_detection
+      artifacts: true
+  script:
+    - apk add --no-cache jq nodejs npm
+    - echo "Checking for secrets..."
+    - |
+      if [ -f "gl-secret-detection-report.json" ]; then
+        vul=$(cat "gl-secret-detection-report.json" | jq '.vulnerabilities | length')
+        if [ "$vul" -gt "0" ]; then
+          echo "$vul Vulnerabilities found!"
+          jq --arg severities "$SEVERITIES" '.vulnerabilities | map(select(.severity as $s | $severities | split(",") | any(. == $s)))' "gl-secret-detection-report.json"
+          exit 1
+        else
+          echo "No vulnerabilities found. Continuing with the pipeline."
+        fi
+      else
+        echo "Report file not found. Assuming no secrets were found."
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [secret_detection]
+# ----------------- SAST ----------------- #
+gitlab-advanced-sast:
+  cache: []
+  image: registry.gitlab.com/security-products/gitlab-advanced-sast:latest #1
+  stage: scan
+  variables:
+    GITLAB_ADVANCED_SAST_ENABLED: true
+    SEARCH_MAX_DEPTH: 20
+    SEVERITIES: "Critical,High,Unknown,Medium"
+  script:
+    - /analyzer run
+  artifacts:
+    reports:
+      sast: gl-sast-report.json
+    paths:
+      - gl-sast-report.json
+  allow_failure: true
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [sonarqube_analysis]
+
+sast-analyzer:
+  stage: scan
+  image: $JFROG_DOCKER_HUB_ARTIFACTORY/alpine:latest 
+  needs:
+    - job: gitlab-advanced-sast
+      artifacts: true
+  allow_failure: true
+  script:
+    - apk add --no-cache jq
+    - echo "Checking SAST report"
+    - |
+      if [ -r gl-sast-report.json ]; then
+        echo "Sast Report found and readable, number of vulnerabilities found: "
+        SAST_Vulnerabilities=$(cat gl-sast-report.json | jq '.vulnerabilities | map(select(.severity == "High" or .severity == "Critical" or .severity == "Unknown")) | length')
+        echo "${SAST_Vulnerabilities}"
+        if [ ${SAST_Vulnerabilities} -gt 0 ]; then
+          echo "Outstanding SAST vulnerabilities found, these must be fixed in accordance with Engineering Standards before Pipeline will pass"
+          exit 1
+        fi
+      else
+        echo "No Sast Report found or not readable"
+      fi
+  rules:
+    - if: '$JOB == "build"' 
+  dependencies: [gitlab-advanced-sast]
+# ----------------- BUILD JOBS ----------------- #
+build_dev:
+  <<: *build
+  stage: build
+  variables: *dev_variables
+  rules:
+    - if: '$JOB == "DEV"'
+
+build_qa:
+  <<: *build
+  stage: build
+  variables: *qa_variables
+  rules:
+    - if: '$JOB == "QA"'
+
+build_stg:
+  <<: *build
+  stage: build
+  variables: *stg_variables
+  rules:
+    - if: '$JOB == "STG"'
+
+build_prod:
+  <<: *build
+  stage: build
+  variables: *prod_variables
+  rules:
+    - if: '$JOB == "PROD"'
+# ----------------- DEPLOYMENT APPROVALS ----------------- #
+approve_stg:
+  stage: approve-stg
+  script:
+    - echo "Approval required for STG"
+  environment:
+    name: stage
+    action: start
+  when: manual
+  rules:
+    - if: '$JOB == "STG" || $JOB == "STG-AU" || $JOB == "buildstgau"'
+
+approve_prod:
+  stage: approve-prod
+  script:
+    - echo "Approval required for PROD"
+  environment:
+    name: prod
+    action: start
+  when: manual
+  rules:
+    - if: '$JOB == "PROD" || $JOB == "PROD-AU" || $JOB == "buildprodau"'
+# ----------------- DEPLOY JOBS ----------------- #
+deploy_qa:
+  <<: *publishToS3
+  stage: deploy
+  # needs: [approve_stg]
+  variables: *qa_variables
+  rules:
+    - if: '$JOB == "QA"'
+
+deploy_stg:
+  <<: *publishToS3
+  stage: deploy
+  needs: [approve_stg]
+  variables: *stg_variables
+  when: manual
+  rules:
+    - if: '$JOB == "STG"'
+
+deploy_prod:
+  <<: *publishToProdS3
+  stage: deploy
+  needs: [approve_prod]
+  variables: *prod_variables
+  when: manual
+  rules:
+    - if: '$JOB == "PROD"'
+# ----------------- AU DEPLOY JOBS ----------------- #
+deploy_qaau:
+  <<: *publishToS3
+  stage: deploy
+  variables: *qaau_variables
+  environment:
+    name: QA-AU
+  tags: [17cyplus-portal-ui]
+  rules:
+    - if: '$JOB == "QA-AU" || $JOB == "buildqaau"'
+
+deploy_stgau:
+  <<: *publishToS3
+  stage: deploy
+  needs: [approve_stg]
+  variables: *stgau_variables
+  environment:
+    name: STG-AU
+  tags: [17cyplus-portal-ui]
+  when: manual
+  rules:
+    - if: '$JOB == "STG-AU" || $JOB == "buildstgau"'
+
+deploy_prodau:
+  <<: *publishToProdS3
+  stage: deploy
+  needs: [approve_prod]
+  variables: *prodau_variables
+  environment:
+    name: PROD-AU
+  tags: [17cyplus-portal-ui]
+  when: manual
+  rules:
+    - if: '$JOB == "PROD-AU" || $JOB == "buildprodau"'
